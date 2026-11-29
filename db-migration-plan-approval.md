@@ -1,7 +1,7 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-29T23:17:26.698Z
-Next ids: c1 D2 R3 S1
+Updated: 2026-11-29T23:28:43.952Z
+Next ids: c1 D2 R4 S1
 
 ## Goal
 
@@ -23,8 +23,8 @@ Wait for pipeline drive wait to return, then relay its next sentence and any pul
 
 ## Open risks
 
-- R1 SatanshuMishra/.windful-ocean#361 is unmerged, so Supabase MCP branch merges and deletions pass the gate on main with no prompt until the owner merges it.
 - R2 Criterion 5.14 is unproven: the owner must confirm on a development project that a failed write query rolls back whole and that the apply prompt shows the plan summary, before the first production apply.
+- R3 The FEATURE branch feat/db-migration-plan-approval was cut from 04ff2ac6, before #361 merged; the gate Step edits db-gate.mjs and the threat model, which #361 also changed, so the FEATURE pull request may need main merged in.
 
 ## Settled, do not reopen
 
