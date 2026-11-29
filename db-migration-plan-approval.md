@@ -1,7 +1,7 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-29T23:17:02.373Z
-Next ids: c1 D2 R1 S1
+Updated: 2026-11-29T23:17:26.698Z
+Next ids: c1 D2 R3 S1
 
 ## Goal
 
@@ -22,6 +22,9 @@ Wait for pipeline drive wait to return, then relay its next sentence and any pul
 - D1 hand-off: build the migration-plan spec through mitosis unattended: Hand off to the pipeline drive unattended from main; the run asks nothing more, and every later gap is filled from the recorded intent.
 
 ## Open risks
+
+- R1 SatanshuMishra/.windful-ocean#361 is unmerged, so Supabase MCP branch merges and deletions pass the gate on main with no prompt until the owner merges it.
+- R2 Criterion 5.14 is unproven: the owner must confirm on a development project that a failed write query rolls back whole and that the apply prompt shows the plan summary, before the first production apply.
 
 ## Settled, do not reopen
 
