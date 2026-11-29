@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-29T23:16:58.660Z
+Updated: 2026-11-29T23:17:02.373Z
 Next ids: c1 D2 R1 S1
 
 ## Goal
@@ -11,11 +11,11 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-Interphase phase 9: the unattended spec, record and items are written and pass every check; one spec review is running. The glossary and ADRs 0002 to 0004 are drafted.
+The pipeline drive holds the run on FEATURE branch feat/db-migration-plan-approval; the spec package is handed off with one review round applied.
 
 ## Next step
 
-The drive entered build and runs it next.
+Wait for pipeline drive wait to return, then relay its next sentence and any pull request links to the owner.
 
 ## Decisions in force
 
