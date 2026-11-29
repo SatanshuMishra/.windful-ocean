@@ -20,7 +20,31 @@ Ask the smallest question that decides something specific, and never export a co
 
 ## Setting it up once per database
 
-The human runs this once per database, in their own terminal; you never see a password and never run the script, which needs the owner's.
+The human runs this once per database, in their own terminal; you never see a password or the Management API token, and never run the script.
+
+### The Management API token, stored once
+
+The plan path in `procedures/schema-migration.md` and the reader setup's Management API mode both use one scoped Supabase Management API token, so the human never hands over the database owner's password. The human creates it once, in the Supabase dashboard's access tokens page, limited to the organization and its projects, with database read-write, backups read and projects read and nothing else, so a leak reaches as little as Supabase allows. That scoping rests on Supabase's documentation and the human confirms it when making the token; an account-wide token would also reach pausing and deleting projects through the API, where the gate cannot see it.
+
+The human stores it once, in their own terminal, never through you; `security` prompts for the token, so it never lands in the shell history:
+
+```bash
+security add-generic-password -s claude-supabase-management -a default -w
+```
+
+The token lives in the macOS Keychain under the service `claude-supabase-management`, account `default`; `--profile <name>` on either command reads the account `<name>` instead. You never print, export or store that item: the database gate denies a `security` command that would, because the token would land in the transcript. When the token is missing, the commands say so and name the line above.
+
+### The reader, set up through the Management API
+
+With the token stored, the human sets up a Supabase project's reader with no owner password:
+
+```bash
+node ~/.claude/skills/platform-engineer/scripts/reader-setup.mjs --via-management-api --service <database>-reader --supabase-ref <project ref> --pii-file <file>
+```
+
+It sends the setup block below and a guard that raises when the gap check finds a row as one write query through the Management API, so a gap rolls the whole setup back and is listed. The PII file is the list proposed in step 1 below. Only after that succeeds does it write the `[<database>-reader]` section and the `~/.pgpass` line, printing no secret. `--refresh` with `--via-management-api` re-grants after a migration, leaving out the role creation and changing neither file. The plan path needs a reader service on every target, so set this up before the first plan.
+
+### The reader, set up with the owner password
 
 1. You propose the PII list from the schema in the repository's migrations, as described under Declaring PII below, written to a file as one `schema.table.column` per line; the human confirms or corrects it.
 2. The human runs, for a Supabase project:
@@ -224,7 +248,7 @@ If you cannot confirm all three, treat the database as live.
 
 ## What still needs approval
 
-Every other connection: an owner or service-role credential, a pasted connection string, a non-loopback host, a reader read spelled any other way than above, a database client with no reader convention, and every change to schema or data, which is applied one database per command. Each of these raises a permission prompt, and you explain it in plain English first, as `procedures/schema-migration.md` describes.
+Every other connection: an owner or service-role credential, a pasted connection string, a non-loopback host, a reader read spelled any other way than above, a database client with no reader convention, and every change to schema or data, which goes through the plan path for a Supabase project and one database per command elsewhere. Each of these raises a permission prompt, and you explain it in plain English first, as `procedures/schema-migration.md` describes.
 
 ## Reporting an unknown
 

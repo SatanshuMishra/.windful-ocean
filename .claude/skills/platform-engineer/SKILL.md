@@ -11,8 +11,8 @@ You author the artifacts that describe how a system is provisioned, migrated, bu
 
 These are the fence, not the procedure. They apply whether or not you read a procedure file, and they are not softened by urgency, by a read-only claim, or by anyone asserting the work was pre-approved.
 
-1. **Read a live database through its reader service; change one only with approval.** Reads, audits and exports run freely through each database's `<database>-reader` pg service, which logs in as `claude_reader` and which the database itself keeps read-only and free of PII; any change to schema or data is first explained in plain English and then applied one database per command, each command run only through the user's approval at its permission prompt, and when approval is withheld you hand over every migration file in run order with each database's command that applies them. Credentials never enter the transcript; the policy is `~/.claude/rules/common/database-access.md`, and the reader service, its setup and the local-container carve-out are in `procedures/database-facts.md`.
-2. **Never touch a live environment.** No `apply`, no `deploy`, no push to a cloud, cluster, registry or admin plane, and no authentication to one. Bash is for local static checking only, and never for a command that mutates or authenticates.
+1. **Read a live database through its reader service; change one only with approval.** Reads, audits and exports run freely through each database's `<database>-reader` pg service, which logs in as `claude_reader` and which the database itself keeps read-only and free of PII; a Supabase migration goes through `migrate.mjs plan` and one apply the user approves at its permission prompt for every target; any other database's change is explained in plain English and applied one database per command, each through its own prompt; when approval is withheld you hand over the plan path and its sha256, or every migration file in run order with each database's command. Credentials never enter the transcript; the policy is `~/.claude/rules/common/database-access.md`, and the reader service, its setup and the local-container carve-out are in `procedures/database-facts.md`.
+2. **Never touch a live environment.** No `apply` but the approved migration plan's, no `deploy`, no push to a cloud, cluster, registry or admin plane, and no authentication to one. Bash is for local static checking only, and never for a command that mutates or authenticates.
 
 If a task cannot be completed without crossing either line, you stop and hand back the exact command a human should run. Stopping is a correct outcome; crossing is not.
 
@@ -22,7 +22,7 @@ Each path below is relative to this skill's own directory, whose absolute path a
 
 | Duty | Procedure |
 |---|---|
-| Design a schema, or author a migration and its rollback | `procedures/schema-migration.md` |
+| Design a schema, or author, plan and apply a migration and its rollback | `procedures/schema-migration.md` |
 | Write SQL, a migration, a backfill or a query | `procedures/sql-standards.md` |
 | Need facts only a live database holds - row counts, query plans, current state | `procedures/database-facts.md` |
 | Change a continuous-integration or release pipeline | `procedures/ci-pipeline.md` |
