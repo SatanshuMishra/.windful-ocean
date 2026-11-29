@@ -16,6 +16,19 @@ const LOCAL_SCHEMES = new Set(['postgres', 'postgresql', 'mysql', 'mongodb', 're
 const URI_PATTERN = /(postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|sqlserver|clickhouse|cockroachdb):\/\/[^\s'"]*/gi;
 const MAKE_TARGET = /migrat|db[:_-]?(push|reset|seed|deploy|drop|migrate)/i;
 const SQL_TOOL = /^(execute|run|apply)[_-]?(sql|query|migration)s?$/i;
+const MIGRATE_SCRIPT = 'migrate.mjs';
+const INSTALLED_MIGRATE = '.claude/skills/platform-engineer/scripts/migrate.mjs';
+const INSTALLED_MIGRATE_SPELLED = `~/${INSTALLED_MIGRATE}`;
+const PLAN_DIGEST = /^[0-9a-f]{64}$/;
+const SQL_FIELDS = ['query', 'sql', 'statement'];
+const DATABASE_MODULES = new Set(['sql-statements.mjs', 'migration-plan.mjs']);
+const DEPS_COMMAND = 'node scripts/dotfiles/cli.mjs deps';
+const REFUSED_MCP_TOOLS = new Set(['reset_branch', 'pause_project']);
+const MANAGEMENT_TOKEN_SERVICE = 'claude-supabase-management';
+const KEYCHAIN_FIND = new Set(['find-generic-password', 'find-internet-password']);
+const KEYCHAIN_GLOBAL_VALUE_OPTIONS = new Set(['-p']);
+const KEYCHAIN_FIND_VALUE_OPTIONS = new Set(['a', 'c', 'C', 'd', 'D', 'G', 'j', 'l', 'p', 'P', 'r', 's', 't']);
+const KEYCHAIN_ADD_VALUE_OPTIONS = new Set(['a', 'c', 'C', 'D', 'G', 'j', 'l', 's', 'w', 'T']);
 
 const READ_ONLY_OVERRIDES = [
   'default_transaction_read_only',
@@ -1137,8 +1150,19 @@ function classifyPackageScript(segment, context) {
   return combine(bodies.map((body) => classifyCommand(body, inner)));
 }
 
+function migrateVerb(segment) {
+  const words = [segment.command, ...segment.args.map((word) => word.text)];
+  const scriptAt = words.findIndex((word) => basename(word).toLowerCase() === MIGRATE_SCRIPT);
+  if (scriptAt === -1) return null;
+  const later = words.slice(scriptAt + 1);
+  if (later.includes('apply')) return 'apply';
+  if (later.includes('plan')) return 'plan';
+  return null;
+}
+
 function classifySegment(segment, context) {
   const command = segment.command;
+  if (migrateVerb(segment) === 'apply') return ask('migrate.mjs apply, which changes Supabase databases', 'migrate.mjs apply');
   if (command === 'railway') return classifyRailway(segment);
   if (command === 'psql' || command === 'pg_dump') return classifyPostgresClient(segment, context);
   if (OTHER_CLIENTS.has(command) || (command === 'cockroach' && positionals(segment.args)[0] === 'sql')) {
@@ -1181,7 +1205,7 @@ function credentialWord(texts) {
   return null;
 }
 
-function classifyCommand(text, context) {
+function walkCommand(text, context, visitor) {
   if (context.depth > MAX_SCRIPT_DEPTH + 8) throw new GateFault('command nested too deeply');
   const raw = parseCommand(text);
   const ownWords = raw.flatMap((segment) => [
@@ -1189,23 +1213,21 @@ function classifyCommand(text, context) {
     ...segment.redirects.map((redirect) => redirect.target.text),
   ]);
   const allWords = [...context.allWords, ...ownWords];
-  const credential = credentialWord(allWords);
-  if (credential !== null) return credentialDeny(credential);
-  const psqlrc = allWords.find((text) => /^PSQLRC=/.test(text) || basename(text).startsWith('.psqlrc'));
-  const startupAsk = psqlrc === undefined ? null : ask('psql start-up file that runs unseen SQL', psqlrc.split('=')[0]);
+  const opening = visitor.open(allWords);
+  if (opening.stop !== null) return [opening.stop];
   let cwd = context.cwd;
-  const results = raw.map((segment) => {
+  const results = raw.flatMap((segment) => {
     const inner = { ...context, allWords, cwd };
     const stripped = stripWrappers(segment.words);
     if (stripped.shellCommand !== undefined) {
-      return classifyCommand(stripped.shellCommand, { ...inner, depth: inner.depth + 1 });
+      return walkCommand(stripped.shellCommand, { ...inner, depth: inner.depth + 1 }, visitor);
     }
-    if (stripped.rest.length === 0) return null;
+    if (stripped.rest.length === 0) return [];
     const head = commandName(stripped.rest[0].text);
     if (head === 'cd' || head === 'pushd') {
       const target = stripped.rest.slice(1).find((word) => !CD_OPTION.test(word.text));
       cwd = target === undefined || target.expands || target.text === '-' ? null : resolveFile(target.text, inner);
-      return null;
+      return [];
     }
     const envWords = segment.words.slice(0, segment.words.length - stripped.rest.length)
       .map((word) => word.text)
@@ -1217,22 +1239,46 @@ function classifyCommand(text, context) {
       command: commandName(stripped.rest[0].text),
       args: stripped.rest.slice(1),
     };
-    return classifySegment(prepared, inner);
+    return [visitor.segment(prepared, inner)];
   });
-  return combine([startupAsk, ...results]);
+  return [...opening.extra, ...results];
 }
 
-function classifyMcp(toolName) {
+const JUDGE_VISITOR = Object.freeze({
+  open(allWords) {
+    const credential = credentialWord(allWords);
+    if (credential !== null) return { stop: credentialDeny(credential), extra: [] };
+    const psqlrc = allWords.find((text) => /^PSQLRC=/.test(text) || basename(text).startsWith('.psqlrc'));
+    const startupAsk = psqlrc === undefined ? null : ask('psql start-up file that runs unseen SQL', psqlrc.split('=')[0]);
+    return { stop: null, extra: [startupAsk] };
+  },
+  segment: (segment, context) => classifySegment(segment, context),
+});
+
+function classifyCommand(text, context) {
+  return combine(walkCommand(text, context, JUDGE_VISITOR));
+}
+
+function mcpParts(toolName) {
   const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (!match) throw new GateFault('MCP tool name has no server and tool part');
   const [, server, tool] = match;
-  const lower = tool.toLowerCase();
-  if (server.toLowerCase().includes('railway')) {
+  return { server, tool, lower: tool.toLowerCase(), railway: server.toLowerCase().includes('railway') };
+}
+
+function isSqlTool(parts) {
+  return !parts.railway && (SQL_TOOL.test(parts.tool) || parts.lower === 'apply_migration');
+}
+
+function classifyMcp(toolName) {
+  const parts = mcpParts(toolName);
+  const { tool, lower } = parts;
+  if (parts.railway) {
     if (RAILWAY_MCP_CREDENTIAL.has(lower)) return credentialDeny(`the Railway tool ${tool}, which returns credentials,`);
     if (RAILWAY_MCP_READ.has(lower)) return null;
     return ask('Railway MCP tool outside the read list', toolName);
   }
-  if (SQL_TOOL.test(tool) || lower === 'apply_migration') return ask('SQL tool', toolName);
+  if (isSqlTool(parts)) return ask('SQL tool', toolName);
   return null;
 }
 
@@ -1256,8 +1302,296 @@ export function judge(payload, io = defaultIo()) {
     if (toolName.startsWith('mcp__')) return classifyMcp(toolName);
     return null;
   } catch (error) {
-    const message = String(error && error.message ? error.message : error).split('\n')[0].slice(0, 120);
-    return fault(error instanceof GateFault ? message : `internal error: ${message}`);
+    return faultFrom(error);
+  }
+}
+
+function faultFrom(error) {
+  const message = String(error && error.message ? error.message : error).split('\n')[0].slice(0, 120);
+  return fault(error instanceof GateFault ? message : `internal error: ${message}`);
+}
+
+function parserMissing() {
+  return new GateFault(`the SQL parser could not load; run ${DEPS_COMMAND} in the dotfiles checkout to install it`);
+}
+
+function importDatabaseModule(name) {
+  return import(new URL(`../lib/database/${name}`, import.meta.url).href);
+}
+
+async function loadDatabaseModule(io, name) {
+  if (!DATABASE_MODULES.has(name)) throw new GateFault('an unknown database module was requested');
+  const load = typeof io.loadDatabaseModule === 'function' ? io.loadDatabaseModule : importDatabaseModule;
+  try {
+    return await load(name);
+  } catch {
+    throw parserMissing();
+  }
+}
+
+async function withParser(work) {
+  try {
+    return await work();
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ERR_MODULE_NOT_FOUND') throw parserMissing();
+    throw error;
+  }
+}
+
+function isBlocking(statement) {
+  switch (statement.class) {
+    case 'refused':
+    case 'destructive':
+      return true;
+    case 'transaction-control':
+    case 'opaque':
+    case 'non-transactional':
+    case 'plain':
+      return false;
+    default:
+      throw new GateFault(`the SQL classifier returned an unknown statement class ${String(statement.class).slice(0, 40)}`);
+  }
+}
+
+async function blockingStatements(sql, io) {
+  const { classifyStatements } = await loadDatabaseModule(io, 'sql-statements.mjs');
+  const parsed = await withParser(() => classifyStatements(sql));
+  if (parsed.error) return [];
+  return parsed.statements.filter(isBlocking);
+}
+
+function sqlDeny(statements, where) {
+  const named = [...new Set(statements.map((statement) => {
+    const described = [statement.kind, statement.objects.join(', ')].filter((part) => part !== '').join(' ');
+    return statement.class === 'refused' ? `${described} (refused outright, never Claude's)` : described;
+  }))];
+  return {
+    decision: 'deny',
+    reason: `destructive SQL refused in ${where}: ${named.join('; ')}. A destructive statement reaches a Supabase project only through node ${INSTALLED_MIGRATE_SPELLED} plan and its one approved apply, and any other database only through the hand-over procedure. Rule: ${RULE}`,
+  };
+}
+
+function outright(what) {
+  return {
+    decision: 'deny',
+    reason: `${what} is refused outright: resetting a remote database or a Supabase branch and deleting or pausing a project are never Claude's, whatever approval exists; the owner does it by hand. Rule: ${RULE}`,
+  };
+}
+
+function remotePushDeny(label) {
+  return {
+    decision: 'deny',
+    reason: `${label} against a remote project is refused: a migration reaches a Supabase project only through node ${INSTALLED_MIGRATE_SPELLED} plan and its one approved apply. Rule: ${RULE}`,
+  };
+}
+
+function tokenDeny(what) {
+  return {
+    decision: 'deny',
+    reason: `the Supabase management token stays out of the transcript: ${what} would print, export or store the ${MANAGEMENT_TOKEN_SERVICE} item or an item it does not name, so it is refused; the owner stores the token in their own terminal. Rule: ${RULE}`,
+  };
+}
+
+function applyNotAlone() {
+  return {
+    decision: 'deny',
+    reason: `migrate.mjs apply refused: the apply must run as the whole command with nothing before it or beside it, by node, on the installed path, spelled node ${INSTALLED_MIGRATE_SPELLED} apply --plan <absolute plan file> --sha256 <digest> or with the home folder written out, with no assignment, export, node option, wrapper or other command, and with no NODE_OPTIONS in the gate's environment; another copy, which a worktree lets anyone edit, the script run directly and any other runner are never approved. Rule: ${RULE}`,
+  };
+}
+
+function planDeny(defect) {
+  return {
+    decision: 'deny',
+    reason: `migrate.mjs apply refused: ${defect}. Run migrate.mjs plan again and apply the command it prints. Rule: ${RULE}`,
+  };
+}
+
+function homeOf(io) {
+  if (typeof io.home !== 'string' || !path.isAbsolute(io.home)) throw new GateFault('the gate has no absolute home folder');
+  return io.home;
+}
+
+function isInstalledMigrate(word, io) {
+  if (word === undefined || word.expands) return false;
+  if (word.text === INSTALLED_MIGRATE_SPELLED) return !word.quoted;
+  return word.text === path.join(homeOf(io), INSTALLED_MIGRATE);
+}
+
+function installedApply(text, io) {
+  const { segments, nested } = lex(text);
+  if (segments.length !== 1 || nested.length > 0) return null;
+  const [segment] = segments;
+  if (segment.pipedIn || segment.redirects.length > 0 || segment.heredocs.length > 0) return null;
+  if (segment.words.length !== 7 || segment.words.some((word) => word.expands)) return null;
+  const [runner, script, verb, planFlag, planWord, digestFlag, digestWord] = segment.words;
+  if (runner.text !== 'node' || !isInstalledMigrate(script, io)) return null;
+  if (verb.text !== 'apply' || planFlag.text !== '--plan' || digestFlag.text !== '--sha256') return null;
+  if (!path.isAbsolute(planWord.text) || !PLAN_DIGEST.test(digestWord.text)) return null;
+  return { planPath: planWord.text, digest: digestWord.text };
+}
+
+function readPlanText(planPath, io) {
+  try {
+    const text = io.readFile(planPath);
+    if (typeof text !== 'string') throw new GateFault('the plan file did not read as text');
+    return { text };
+  } catch (error) {
+    if (error instanceof GateFault) throw error;
+    const code = error !== null && typeof error === 'object' ? error.code : undefined;
+    return { defect: code === 'ENOENT' ? `the plan file ${planPath} is missing` : `the plan file ${planPath} cannot be read (${code ?? 'unknown error'})` };
+  }
+}
+
+async function reviewApply(command, io) {
+  const env = io.env ?? process.env;
+  const shape = installedApply(command, io);
+  if (shape === null || env.NODE_OPTIONS !== undefined) return applyNotAlone();
+  const read = readPlanText(shape.planPath, io);
+  if (read.defect !== undefined) return planDeny(read.defect);
+  const rules = await loadDatabaseModule(io, 'migration-plan.mjs');
+  const digest = rules.planSha256(read.text);
+  if (digest !== shape.digest) {
+    return planDeny(`the plan file ${shape.planPath} has sha256 ${digest}, not the ${shape.digest} the command names, so it changed after it was written`);
+  }
+  let plan;
+  try {
+    plan = JSON.parse(read.text);
+  } catch {
+    return planDeny(`the plan file ${shape.planPath} is not valid JSON`);
+  }
+  const planIo = { readFile: (file) => io.readFile(file), now: typeof io.now === 'function' ? io.now : () => new Date() };
+  const errors = await withParser(() => rules.validatePlan(plan, planIo));
+  if (errors.length > 0) return planDeny(`the plan is not valid: ${errors.join('; ')}`);
+  return { decision: 'ask', reason: `${rules.summarizePlan(plan)}\n\nRule: ${RULE}` };
+}
+
+function planCopyDecision(segment, io) {
+  const [runner, script] = segment.words;
+  if (runner?.text === 'node' && isInstalledMigrate(script, io)) return null;
+  return ask('migrate.mjs plan from a copy other than the installed one', 'migrate.mjs plan');
+}
+
+async function reviewPsql(visits, io) {
+  const decisions = [];
+  for (const { segment, context } of visits) {
+    if (segment.command !== 'psql' || onlyAsksForClientInfo(segment) || localTarget(segment, context)) continue;
+    const parsed = parseClientOptions(segment.args, PSQL_VALUE_OPTIONS, PSQL_LONG_VALUE_OPTIONS, PSQL_LONG_OPTIONS);
+    for (const sql of psqlSqlTexts(segment, parsed, context) ?? []) {
+      const blocking = await blockingStatements(sql, io);
+      if (blocking.length > 0) decisions.push(sqlDeny(blocking, 'psql'));
+    }
+  }
+  return combine(decisions);
+}
+
+function supabaseCall(segment) {
+  const texts = segment.args.map((word) => word.text);
+  const valueAt = new Set(texts.flatMap((text, index) => (text === '--db-url' ? [index + 1] : [])));
+  const dbUrls = texts.flatMap((text, index) => {
+    if (text === '--db-url') return [texts[index + 1] ?? ''];
+    return text.startsWith('--db-url=') ? [text.slice('--db-url='.length)] : [];
+  });
+  const has = (flag) => texts.some((text) => text === flag || text.startsWith(`${flag}=`));
+  const words = texts.filter((text, index) => !text.startsWith('-') && !valueAt.has(index));
+  return {
+    pair: words.slice(0, 2).join(' '),
+    linked: has('--linked'),
+    local: has('--local'),
+    remoteDbUrl: dbUrls.some((url) => !urisAllLoopback([url])),
+    loopbackDbUrl: dbUrls.length > 0 && dbUrls.every((url) => urisAllLoopback([url])),
+  };
+}
+
+function supabaseRefusal(segment) {
+  if (segment.command !== 'supabase') return null;
+  const call = supabaseCall(segment);
+  const label = `supabase ${call.pair}`;
+  const remote = call.linked || call.remoteDbUrl;
+  if (call.pair === 'projects delete') return outright(label);
+  if (call.pair === 'db reset' && remote) return outright(`${label} on a remote database`);
+  if (call.pair === 'db push' && (remote || !(call.local || call.loopbackDbUrl))) return remotePushDeny(label);
+  if (call.pair === 'migration up' && remote) return remotePushDeny(label);
+  return null;
+}
+
+function namesManagementService(value) {
+  return value === null || value.expands || value.text === MANAGEMENT_TOKEN_SERVICE;
+}
+
+function keychainServices(args, valueOptions) {
+  const parsed = parseClientOptions(args, valueOptions, new Set());
+  return {
+    prints: parsed.options.some((option) => option.key === 'w' || option.key === 'g'),
+    services: parsed.options.filter((option) => option.key === 's').map((option) => option.value),
+  };
+}
+
+function keychainRefusal(segment) {
+  if (segment.command !== 'security') return null;
+  const rest = skipOptions(segment.args, KEYCHAIN_GLOBAL_VALUE_OPTIONS);
+  const subcommand = rest[0]?.text;
+  const label = `security ${subcommand}`;
+  if (subcommand === 'dump-keychain') return tokenDeny(label);
+  if (KEYCHAIN_FIND.has(subcommand)) {
+    const { prints, services } = keychainServices(rest.slice(1), KEYCHAIN_FIND_VALUE_OPTIONS);
+    if (prints && (services.length === 0 || services.some(namesManagementService))) return tokenDeny(label);
+    return null;
+  }
+  if (subcommand === 'add-generic-password') {
+    const { services } = keychainServices(rest.slice(1), KEYCHAIN_ADD_VALUE_OPTIONS);
+    return services.some(namesManagementService) ? tokenDeny(label) : null;
+  }
+  return null;
+}
+
+const REVIEW_VISITOR = Object.freeze({
+  open: () => ({ stop: null, extra: [] }),
+  segment: (segment, context) => ({ segment, context }),
+});
+
+async function reviewBash(payload, judged, io) {
+  const input = payload.tool_input;
+  const command = input !== null && typeof input === 'object' ? input.command : undefined;
+  if (typeof command !== 'string') return judged;
+  const visits = walkCommand(command, { io, cwd: payload.cwd, depth: 0, allWords: [] }, REVIEW_VISITOR);
+  const verbs = visits.map(({ segment }) => migrateVerb(segment));
+  const applies = verbs.includes('apply');
+  const planPath = applies
+    ? await reviewApply(command, io)
+    : combine(visits.filter((visit, index) => verbs[index] === 'plan').map(({ segment }) => planCopyDecision(segment, io)));
+  const sql = await reviewPsql(visits, io);
+  const refusals = combine(visits.map(({ segment }) => supabaseRefusal(segment)));
+  const token = combine(visits.map(({ segment }) => keychainRefusal(segment)));
+  return combine([applies ? planPath : judged, applies ? null : planPath, sql, refusals, token]);
+}
+
+function sqlField(input) {
+  if (input === null || typeof input !== 'object') return null;
+  const field = SQL_FIELDS.find((name) => typeof input[name] === 'string');
+  return field === undefined ? null : input[field];
+}
+
+async function reviewMcp(toolName, input, judged, io) {
+  const parts = mcpParts(toolName);
+  if (REFUSED_MCP_TOOLS.has(parts.lower)) return combine([judged, outright(`the MCP tool ${toolName}`)]);
+  if (!isSqlTool(parts)) return judged;
+  const sql = sqlField(input);
+  if (sql === null) return judged;
+  const blocking = await blockingStatements(sql, io);
+  return combine([judged, blocking.length > 0 ? sqlDeny(blocking, toolName) : null]);
+}
+
+export async function review(payload, io = defaultIo()) {
+  const judged = judge(payload, io);
+  try {
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return judged;
+    const toolName = payload.tool_name;
+    if (typeof toolName !== 'string' || toolName === '') return judged;
+    if (toolName === 'Bash') return await reviewBash(payload, judged, io);
+    if (toolName.startsWith('mcp__')) return await reviewMcp(toolName, payload.tool_input, judged, io);
+    return judged;
+  } catch (error) {
+    return faultFrom(error);
   }
 }
 
@@ -1271,20 +1605,20 @@ function isMainModule() {
   }
 }
 
-function decide(text) {
+async function decide(text) {
   let payload;
   try {
     payload = JSON.parse(text);
   } catch {
     return fault('stdin is not valid JSON');
   }
-  return judge(payload);
+  return review(payload);
 }
 
 if (isMainModule()) {
   let result;
   try {
-    result = decide(readFileSync(0, 'utf8'));
+    result = await decide(readFileSync(0, 'utf8'));
   } catch {
     result = fault('stdin could not be read');
   }
