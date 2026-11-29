@@ -21,6 +21,7 @@ session-data/
 session-env/
 .local/
 /graphify-out/
+node_modules/
 /.playwright-mcp/
 /docs/superpowers/
 /.superpowers/
