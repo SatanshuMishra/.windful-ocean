@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-29T22:22:09.221Z
+Updated: 2026-11-29T22:53:23.451Z
 Next ids: c1 D1 R1 S1
 
 ## Goal
@@ -11,11 +11,11 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-Not started.
+Interphase phase 9: the unattended spec, record and items are written and pass every check; one spec review is running. The glossary and ADRs 0002 to 0004 are drafted.
 
 ## Next step
 
-Run the full-lane interphase interview for the request (interphase:feature, Interview me first.), after the lighthouse readiness gate.
+Apply the spec reviewer's findings once, re-render and re-check, verify the tree guard, set the record handed-off, then run pipeline Stage 2 (facts.json, hand-off decision, accept.zsh deps install, pipeline setup, drive start).
 
 ## Decisions in force
 
@@ -28,3 +28,6 @@ Run the full-lane interphase interview for the request (interphase:feature, Inte
 - Depends on: SatanshuMishra/.windful-ocean#361 (Supabase MCP change tools ask), open at the interview's start
 - Gate: .claude/hooks/db-gate.mjs and its threat model docs/security/db-gate-threat-model.md
 - Policy: .claude/rules/common/database-access.md, 462-word cap in scripts/repo/tests/database-rule.test.mjs
+- Spec package: docs/specs/db-migration-plan-approval.{md,decisions.md,record.json,items.json}
+- Lasting records: GLOSSARY.md (database terms) and docs/adr/0002 to 0004
+- Acceptance mapping: ~/.mitosis/.windful-ocean/accept.zsh, which must install the locked parser in a fresh worktree before parser tests run
