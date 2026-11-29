@@ -45,8 +45,8 @@ function bash(command, cwd = work) {
   return judge({ tool_name: 'Bash', tool_input: { command }, cwd, permission_mode: 'bypassPermissions' }, io);
 }
 
-function mcp(toolName) {
-  return judge({ tool_name: toolName, tool_input: {}, cwd: work, permission_mode: 'bypassPermissions' }, io);
+function mcp(toolName, toolInput = {}) {
+  return judge({ tool_name: toolName, tool_input: toolInput, cwd: work, permission_mode: 'bypassPermissions' }, io);
 }
 
 function decisionOf(result) {
@@ -366,6 +366,68 @@ test('asks for sql tools on any server', () => {
   ]) {
     assert.equal(decisionOf(mcp(toolName)), 'ask', toolName);
   }
+});
+
+const SUPABASE_SERVERS = ['supabase', 'claude_ai_Supabase', '0a1b2c3d-1111-4222-8333-444455556666'];
+const SUPABASE_REF = 'abcdefghijklmnopqrst';
+
+test('asks for supabase project, branch and deploy tools on a named or unnamed server', () => {
+  for (const server of SUPABASE_SERVERS) {
+    for (const [tool, toolInput] of [
+      ['merge_branch', { branch_id: 'b1' }],
+      ['reset_branch', { branch_id: 'b1', migration_version: '0' }],
+      ['rebase_branch', { branch_id: 'b1' }],
+      ['delete_branch', { branch_id: 'b1' }],
+      ['pause_project', { project_id: SUPABASE_REF }],
+      ['restore_project', { project_id: SUPABASE_REF }],
+      ['deploy_edge_function', { project_id: SUPABASE_REF, name: 'f', files: [] }],
+      ['update_storage_config', { project_id: SUPABASE_REF, config: {} }],
+    ]) {
+      const toolName = `mcp__${server}__${tool}`;
+      const result = mcp(toolName, toolInput);
+      assert.equal(decisionOf(result), 'ask', toolName);
+      assert.ok(result.reason.includes(RULE), toolName);
+    }
+  }
+});
+
+test('asks for supabase project and branch creation when the input is supabase-shaped', () => {
+  for (const server of SUPABASE_SERVERS) {
+    for (const [tool, toolInput] of [
+      ['create_branch', { project_id: SUPABASE_REF, name: 'develop', confirm_cost_id: 'c1' }],
+      ['create_project', { name: 'p', region: 'us-east-1', organization_id: 'o1', confirm_cost_id: 'c1' }],
+    ]) {
+      assert.equal(decisionOf(mcp(`mcp__${server}__${tool}`, toolInput)), 'ask', `${server} ${tool}`);
+    }
+  }
+});
+
+test('asks for any unlisted tool on a server named supabase', () => {
+  for (const toolName of [
+    'mcp__supabase__some_future_tool',
+    'mcp__claude_ai_Supabase__create_branch',
+    'mcp__supabase__create_project',
+  ]) {
+    assert.equal(decisionOf(mcp(toolName)), 'ask', toolName);
+  }
+});
+
+test('passes supabase read tools on a named or unnamed server', () => {
+  for (const server of SUPABASE_SERVERS) {
+    for (const tool of [
+      'list_projects', 'get_project', 'list_organizations', 'get_cost', 'confirm_cost', 'list_tables',
+      'list_migrations', 'list_extensions', 'get_logs', 'get_advisors', 'search_docs', 'list_branches',
+      'generate_typescript_types', 'list_edge_functions', 'get_edge_function', 'get_project_url',
+    ]) {
+      const toolName = `mcp__${server}__${tool}`;
+      assert.equal(mcp(toolName, { project_id: SUPABASE_REF }), null, toolName);
+    }
+  }
+});
+
+test('passes same-named create tools that are not supabase-shaped on other servers', () => {
+  assert.equal(mcp('mcp__github__create_branch', { owner: 'o', repo: 'r', branch: 'b' }), null);
+  assert.equal(mcp('mcp__plugin_linear_linear__create_project', { name: 'Roadmap', teamIds: ['t'] }), null);
 });
 
 test('denies commands touching database credential files', () => {
