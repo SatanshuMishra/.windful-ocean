@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-29T23:28:43.952Z
+Updated: 2026-11-29T23:29:00.457Z
 Next ids: c1 D2 R4 S1
 
 ## Goal
@@ -30,7 +30,6 @@ Wait for pipeline drive wait to return, then relay its next sentence and any pul
 
 ## Where the details live
 
-- Depends on: SatanshuMishra/.windful-ocean#361 (Supabase MCP change tools ask), open at the interview's start
 - Gate: .claude/hooks/db-gate.mjs and its threat model docs/security/db-gate-threat-model.md
 - Policy: .claude/rules/common/database-access.md, 462-word cap in scripts/repo/tests/database-rule.test.mjs
 - Spec package: docs/specs/db-migration-plan-approval.{md,decisions.md,record.json,items.json}
