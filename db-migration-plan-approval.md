@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-29T23:15:54.319Z
+Updated: 2026-11-29T23:16:56.521Z
 Next ids: c1 D2 R1 S1
 
 ## Goal
@@ -15,7 +15,7 @@ Interphase phase 9: the unattended spec, record and items are written and pass e
 
 ## Next step
 
-Apply the spec reviewer's findings once, re-render and re-check, verify the tree guard, set the record handed-off, then run pipeline Stage 2 (facts.json, hand-off decision, accept.zsh deps install, pipeline setup, drive start).
+The drive entered plan and runs it next.
 
 ## Decisions in force
 
