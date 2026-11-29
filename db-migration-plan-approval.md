@@ -1,0 +1,30 @@
+# db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
+Status: active
+Updated: 2026-11-29T22:22:09.221Z
+Next ids: c1 D1 R1 S1
+
+## Goal
+
+In .windful-ocean, let an autonomous run write migrations, stop, and take one approval from the user that applies them to every relevant database without further prompts, while refusing any destructive statement that lacks recorded reasoning and evidence.
+
+## Done when
+
+## Where things stand
+
+Not started.
+
+## Next step
+
+Run the full-lane interphase interview for the request (interphase:feature, Interview me first.), after the lighthouse readiness gate.
+
+## Decisions in force
+
+## Open risks
+
+## Settled, do not reopen
+
+## Where the details live
+
+- Depends on: SatanshuMishra/.windful-ocean#361 (Supabase MCP change tools ask), open at the interview's start
+- Gate: .claude/hooks/db-gate.mjs and its threat model docs/security/db-gate-threat-model.md
+- Policy: .claude/rules/common/database-access.md, 462-word cap in scripts/repo/tests/database-rule.test.mjs
