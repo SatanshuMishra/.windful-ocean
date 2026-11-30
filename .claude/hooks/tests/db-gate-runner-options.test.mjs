@@ -117,3 +117,49 @@ test('runners and wrappers running harmless commands stay unprompted', async (t)
   ];
   for (const command of harmless) assert.equal(await bash(box, command), null, command);
 });
+
+test('a package or option value that names the command it installs leaves a read-only command unprompted', async (t) => {
+  const box = sandbox(t);
+  const reads = [
+    'npx -p @railway/cli railway status',
+    'npx -p supabase supabase status',
+    'npx --package supabase supabase migration list',
+    'npx -y -p supabase supabase status',
+    'npx --yes --package supabase supabase status',
+    'npm exec -p supabase supabase status',
+    'npm exec --package supabase -- supabase status',
+    'pnpm dlx --package supabase supabase status',
+    'yarn dlx -p supabase supabase status',
+    'bunx -p supabase supabase status',
+    'bun x -p supabase supabase status',
+    'uvx --from supabase supabase status',
+    'uv run --with supabase supabase status',
+    'sudo -u supabase supabase status',
+    'time -o supabase supabase status',
+    'timeout -s supabase 10 supabase status',
+    'env-cmd -f supabase supabase status',
+    'dotenv -e supabase supabase status',
+  ];
+  for (const command of reads) assert.equal(await bash(box, command), null, command);
+});
+
+test('a value option read as certain still lets the gate see the token read it could hide', async (t) => {
+  const box = sandbox(t);
+  const prefixes = [
+    'npx -p x',
+    'npx -y -p security',
+    'npx --cache /tmp -p security',
+    'npx -p --',
+    'sudo -E -u root',
+    'ionice -tc 3',
+    'ionice -c3',
+    'nice -n5',
+    'echo x | xargs -tn 1',
+  ];
+  for (const prefix of prefixes) {
+    const read = `${prefix} security ${TOKEN_READ}`;
+    const result = await bash(box, read);
+    assert.equal(result?.decision, 'deny', `${read}: ${JSON.stringify(result)}`);
+    assert.match(result.reason, TRANSCRIPT, read);
+  }
+});

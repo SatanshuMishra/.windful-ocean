@@ -179,72 +179,116 @@ const RUNNER_VALUE_OPTIONS = new Set([
 ]);
 const ENV_VALUE_LETTERS = new Set(['u', 'C', 'S', 'P', 'L', 'U']);
 const ENV_VALUE_LONG = new Set(['--unset', '--chdir', '--split-string']);
-const NO_VALUELESS_FLAGS = Object.freeze({ letters: new Set(), long: new Set() });
-const TIME_VALUELESS_FLAGS = Object.freeze({
-  letters: new Set(['a', 'h', 'l', 'p', 'q', 'v']),
-  long: new Set(['--portability', '--verbose', '--quiet', '--append', '--help', '--version']),
+function optionGrammar({ valuelessLetters = [], valuelessLong = [], values = [] } = {}) {
+  return Object.freeze({ letters: new Set(valuelessLetters), long: new Set(valuelessLong), values: new Set(values) });
+}
+const NO_OPTION_GRAMMAR = optionGrammar();
+const TIME_OPTIONS = optionGrammar({
+  valuelessLetters: ['a', 'h', 'l', 'p', 'q', 'v'],
+  valuelessLong: ['--portability', '--verbose', '--quiet', '--append', '--help', '--version'],
+  values: ['-o', '-f', '--output', '--format'],
 });
+const NPM_EXEC_OPTIONS = optionGrammar({ valuelessLetters: ['y'], valuelessLong: ['--yes', '--no'], values: ['-p', '--package'] });
+const BUN_X_OPTIONS = optionGrammar({ values: ['-p', '--package'] });
+const UV_WITH_VALUES = ['--from', '--with', '--with-editable', '--with-requirements', '-p', '--python'];
+const PACKAGE_RUNNER_OPTIONS = new Map([
+  ['npx', NPM_EXEC_OPTIONS],
+  ['bunx', BUN_X_OPTIONS],
+  ['uvx', optionGrammar({ values: UV_WITH_VALUES })],
+]);
+const TWO_WORD_WRAPPER_OPTIONS = new Map([
+  ['npm exec', NPM_EXEC_OPTIONS],
+  ['bun x', BUN_X_OPTIONS],
+  ['pnpm dlx', optionGrammar({ values: ['--package'] })],
+  ['yarn dlx', optionGrammar({ values: ['-p', '--package'] })],
+  ['uv run', optionGrammar({ values: [...UV_WITH_VALUES, '--package'] })],
+]);
+const DOTENV_OPTIONS = optionGrammar({ values: ['-e', '-v', '-p'] });
+const ENV_CMD_OPTIONS = optionGrammar({ values: ['-f', '--file', '-e', '--environments', '-r', '--rc-file'] });
 const TIMEOUT_RUNNER = Object.freeze({
   suppliesArguments: false,
   runsShellText: false,
   leadingOperands: 1,
-  valuelessFlags: {
-    letters: new Set(['f', 'p', 'v']),
-    long: new Set(['--foreground', '--preserve-status', '--verbose', '--help', '--version']),
-  },
+  options: optionGrammar({
+    valuelessLetters: ['f', 'p', 'v'],
+    valuelessLong: ['--foreground', '--preserve-status', '--verbose', '--help', '--version'],
+    values: ['-k', '-s', '--kill-after', '--signal'],
+  }),
 });
 const COMMAND_RUNNERS = new Map([
   ['xargs', {
     suppliesArguments: true,
     runsShellText: false,
     leadingOperands: 0,
-    valuelessFlags: {
-      letters: new Set(['0', 'o', 'p', 'r', 't', 'x', 'i', 'e', 'l']),
-      long: new Set(['--null', '--interactive', '--no-run-if-empty', '--verbose', '--exit', '--open-tty', '--show-limits', '--version', '--help']),
-    },
+    options: optionGrammar({
+      valuelessLetters: ['0', 'o', 'p', 'r', 't', 'x', 'i', 'e', 'l'],
+      valuelessLong: ['--null', '--interactive', '--no-run-if-empty', '--verbose', '--exit', '--open-tty', '--show-limits', '--version', '--help'],
+      values: [
+        '-I', '-n', '-L', '-s', '-P', '-E', '-d', '-a', '-J', '-R', '-S',
+        '--max-args', '--max-procs', '--delimiter', '--arg-file', '--max-chars', '--process-slot-var',
+      ],
+    }),
   }],
-  ['parallel', { suppliesArguments: true, runsShellText: true, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
+  ['parallel', { suppliesArguments: true, runsShellText: true, leadingOperands: 0, options: NO_OPTION_GRAMMAR }],
   ['watch', {
     suppliesArguments: false,
     runsShellText: true,
     leadingOperands: 0,
-    valuelessFlags: { letters: new Set(['b', 'c', 'd', 'e', 'f', 'g', 'p', 'r', 't', 'w', 'x']), long: new Set() },
+    options: optionGrammar({ valuelessLetters: ['b', 'c', 'd', 'e', 'f', 'g', 'p', 'r', 't', 'w', 'x'], values: ['-n', '--interval'] }),
   }],
   ['sudo', {
     suppliesArguments: false,
     runsShellText: false,
     leadingOperands: 0,
-    valuelessFlags: {
-      letters: new Set(['A', 'B', 'b', 'E', 'e', 'H', 'i', 'K', 'k', 'l', 'n', 'P', 'S', 's', 'V', 'v']),
-      long: new Set([
+    options: optionGrammar({
+      valuelessLetters: ['A', 'B', 'b', 'E', 'e', 'H', 'i', 'K', 'k', 'l', 'n', 'P', 'S', 's', 'V', 'v'],
+      valuelessLong: [
         '--askpass', '--bell', '--background', '--preserve-env', '--edit', '--set-home', '--login', '--remove-timestamp',
         '--reset-timestamp', '--list', '--non-interactive', '--preserve-groups', '--stdin', '--shell', '--version',
         '--validate', '--help',
-      ]),
-    },
+      ],
+      values: [
+        '-u', '-g', '-U', '-C', '-D', '-p', '-R', '-T', '-r', '-t', '--user', '--group', '--other-user', '--close-from',
+        '--chdir', '--chroot', '--prompt', '--command-timeout', '--role', '--type',
+      ],
+    }),
   }],
-  ['nice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
-  ['ionice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
-  ['stdbuf', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
+  ['nice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, options: optionGrammar({ values: ['-n', '--adjustment'] }) }],
+  ['ionice', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 0,
+    options: optionGrammar({
+      valuelessLetters: ['t'],
+      valuelessLong: ['--ignore'],
+      values: ['-c', '-n', '-p', '-P', '-u', '--class', '--classdata', '--pid', '--pgid', '--uid'],
+    }),
+  }],
+  ['stdbuf', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 0,
+    options: optionGrammar({ values: ['-i', '-o', '-e', '--input', '--output', '--error'] }),
+  }],
   ['timeout', TIMEOUT_RUNNER],
   ['gtimeout', TIMEOUT_RUNNER],
   ['setsid', {
     suppliesArguments: false,
     runsShellText: false,
     leadingOperands: 0,
-    valuelessFlags: { letters: new Set(['c', 'f', 'w']), long: new Set(['--ctty', '--fork', '--wait']) },
+    options: optionGrammar({ valuelessLetters: ['c', 'f', 'w'], valuelessLong: ['--ctty', '--fork', '--wait'] }),
   }],
   ['caffeinate', {
     suppliesArguments: false,
     runsShellText: false,
     leadingOperands: 0,
-    valuelessFlags: { letters: new Set(['d', 'i', 'm', 's', 'u']), long: new Set() },
+    options: optionGrammar({ valuelessLetters: ['d', 'i', 'm', 's', 'u'], values: ['-t', '-w'] }),
   }],
   ['chronic', {
     suppliesArguments: false,
     runsShellText: false,
     leadingOperands: 0,
-    valuelessFlags: { letters: new Set(['e', 'v']), long: new Set() },
+    options: optionGrammar({ valuelessLetters: ['e', 'v'] }),
   }],
 ]);
 const FIND_EXEC_ACTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
@@ -620,14 +664,29 @@ function skipOptions(words, valueOptions) {
   return rest;
 }
 
-function mayTakeSeparateValue(option, valuelessFlags) {
-  if (option.startsWith('--')) return !option.includes('=') && !valuelessFlags.long.has(option);
-  const letters = [...option.slice(1)];
-  const valueAt = letters.findIndex((letter) => !valuelessFlags.letters.has(letter));
-  return valueAt === letters.length - 1;
+function isOption(text) {
+  return text.startsWith('-') && text !== '-';
 }
 
-function candidateRuns(words, valuelessFlags, ledger) {
+function separateValueOf(option, grammar) {
+  if (grammar.values.has(option)) return 'certain';
+  if (option.startsWith('--')) return option.includes('=') || grammar.long.has(option) ? 'none' : 'possible';
+  const letters = [...option.slice(1)];
+  let earlierLettersKnown = true;
+  for (const [at, letter] of letters.entries()) {
+    if (grammar.letters.has(letter)) continue;
+    const last = at === letters.length - 1;
+    if (grammar.values.has(`-${letter}`)) {
+      if (!last) return 'none';
+      return earlierLettersKnown ? 'certain' : 'possible';
+    }
+    if (last) return 'possible';
+    earlierLettersKnown = false;
+  }
+  return 'none';
+}
+
+function candidateRuns(words, grammar, ledger) {
   const runs = [];
   let maybeValue = false;
   for (let index = 0; index < words.length; index += 1) {
@@ -639,8 +698,12 @@ function candidateRuns(words, valuelessFlags, ledger) {
       maybeValue = false;
       continue;
     }
-    if (text.startsWith('-') && text !== '-') {
-      maybeValue = mayTakeSeparateValue(text, valuelessFlags);
+    if (isOption(text)) {
+      const value = separateValueOf(text, grammar);
+      const next = words[index + 1];
+      const skipsValue = value === 'certain' && !maybeValue && next !== undefined && !isOption(next.text);
+      if (skipsValue) index += 1;
+      maybeValue = !skipsValue && value !== 'none';
       continue;
     }
     ledger.examine(words.length - index);
@@ -652,7 +715,7 @@ function candidateRuns(words, valuelessFlags, ledger) {
 }
 
 function runnerRuns(words, runner, ledger) {
-  return candidateRuns(words, runner.valuelessFlags, ledger)
+  return candidateRuns(words, runner.options, ledger)
     .map((run) => run.slice(runner.leadingOperands))
     .filter((run) => run.length > 0);
 }
@@ -720,7 +783,7 @@ function stripWrappers(words, ledger) {
     if (SHELL_KEYWORDS.has(first) || name === 'nohup') {
       rest = rest.slice(1);
     } else if (name === 'time') {
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_VALUELESS_FLAGS, ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_OPTIONS, ledger), scripts: [] };
     } else if (name === 'env') {
       const parsed = envOptions(rest.slice(1));
       if (parsed.splitString !== null) {
@@ -749,17 +812,18 @@ function stripWrappers(words, ledger) {
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
       const call = findCallOption(rest.slice(1));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS, ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), PACKAGE_RUNNER_OPTIONS.get(name), ledger), scripts: [] };
     } else if (TWO_WORD_WRAPPERS.has(name) && TWO_WORD_WRAPPERS.get(name).has(second)) {
       const call = findCallOption(rest.slice(2));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(2), NO_VALUELESS_FLAGS, ledger), scripts: [] };
+      const options = TWO_WORD_WRAPPER_OPTIONS.get(`${name} ${second}`) ?? NO_OPTION_GRAMMAR;
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(2), options, ledger), scripts: [] };
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
-      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS, ledger), scripts: [] };
+      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), DOTENV_OPTIONS, ledger), scripts: [] };
       rest = rest.slice(dashes + 1);
     } else if (name === 'env-cmd') {
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS, ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), ENV_CMD_OPTIONS, ledger), scripts: [] };
     } else if (name === 'cross-env' || name === 'cross-env-shell') {
       rest = rest.slice(1);
     } else if (PYTHON.test(name) && second === '-m' && rest.length > 2) {
