@@ -178,3 +178,28 @@ test('the gate refuses a plan whose reader service or verification could run oth
   }));
   assertDecision(await bash(box, injected), 'deny', /verification query cannot be parsed/, 'injected verification');
 });
+
+test('a supabase flag between the subcommand words never splits the refused pair', async (t) => {
+  const box = sandbox(t);
+  const outright = /refused outright/;
+  const planPath = /migrate\.mjs plan/;
+  const refused = [
+    ['projects', 'delete', 'abcdefghijklmnopqrst', outright],
+    ['db', 'reset', '--linked', outright],
+    ['db', 'push', '', planPath],
+    ['migration', 'up', '--linked', planPath],
+  ];
+  const flags = ['--log-level debug', '--output-format json', '--agent no', '--completions bash', '--zz-unlisted value', '-Z value'];
+  for (const [first, second, tail, reason] of refused) {
+    for (const flag of flags) {
+      for (const at of [0, 1, 2]) {
+        const parts = ['supabase', first, second, tail].filter(Boolean);
+        const command = [...parts.slice(0, at + 1), flag, ...parts.slice(at + 1)].join(' ');
+        assertDecision(await bash(box, command), 'deny', reason, command);
+      }
+    }
+  }
+  assertDecision(await bash(box, 'supabase db --schema public push'), 'deny', planPath, 'schema between db and push');
+  assert.doesNotMatch((await bash(box, 'supabase db dump --schema x push'))?.reason ?? '', planPath, 'dump is not a push');
+  assertDecision(await bash(box, 'supabase db push --local'), 'ask', null, 'local push keeps its decision');
+});

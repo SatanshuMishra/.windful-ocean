@@ -1509,6 +1509,15 @@ async function reviewPsql(visits, io) {
   return combine(decisions);
 }
 
+function subcommandPairs(words) {
+  return words.flatMap((word, index) => {
+    const reach = words.slice(index + 1);
+    const lastPartner = reach.findIndex((partner) => !partner.mayBeFlagValue);
+    const partners = lastPartner === -1 ? reach : reach.slice(0, lastPartner + 1);
+    return partners.map((partner) => `${word.text} ${partner.text}`);
+  });
+}
+
 function supabaseCall(segment) {
   const texts = segment.args.map((word) => word.text);
   const valueAt = new Set(texts.flatMap((text, index) => (SUPABASE_VALUE_OPTIONS.has(text) ? [index + 1] : [])));
@@ -1517,9 +1526,13 @@ function supabaseCall(segment) {
     return text.startsWith('--db-url=') ? [text.slice('--db-url='.length)] : [];
   });
   const has = (flag) => texts.some((text) => text === flag || text.startsWith(`${flag}=`));
-  const words = texts.filter((text, index) => !text.startsWith('-') && !valueAt.has(index));
+  const takesValue = (text) => text.startsWith('-') && !text.includes('=');
+  const words = texts.flatMap((text, index) => (text.startsWith('-') ? [] : [{
+    text,
+    mayBeFlagValue: valueAt.has(index) || (index > 0 && takesValue(texts[index - 1])),
+  }]));
   return {
-    pairs: new Set(words.slice(1).map((word, index) => `${words[index]} ${word}`)),
+    pairs: new Set(subcommandPairs(words)),
     linked: has('--linked'),
     local: has('--local'),
     remoteDbUrl: dbUrls.some((url) => !urisAllLoopback([url])),
