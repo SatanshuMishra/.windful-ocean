@@ -80,3 +80,42 @@ test('a psql connection URI whose path ends in /psql is never mistaken for a rep
     }
   }
 });
+
+const READS = ['supabase status', 'supabase migration list', 'railway status', 'psql --version', 'pg_dump --version'];
+
+test('a value a runner always reads as an option value is never judged as the command', async (t) => {
+  const box = sandbox(t);
+  const runners = [
+    ['npx -p', '', true], ['npx --package', '', true], ['bunx -p', '', true], ['bunx --package', '', true],
+    ['bun x -p', '', true], ['yarn dlx -p', '', true], ['yarn dlx --package', '', true], ['pnpm dlx --package', '', true],
+    ['npm exec --package', '', true], ['uvx --from', '', true], ['uvx --with', '', true], ['uv run --with', '', true],
+    ['time -o', '', false], ['env-cmd -f', '', false], ['dotenv -e', '', false], ['timeout -s', '5 ', false], ['sudo -u', '', false],
+  ];
+  for (const [runner, operand, takesCall] of runners) {
+    const option = runner.split(' ').pop();
+    for (const read of READS) {
+      const cli = read.split(' ')[0];
+      const shapes = ['', '-y ', '--yes ', `${option} other `].map((between) => `${runner} ${cli} ${between}${operand}${read}`);
+      if (takesCall) shapes.push(`${runner} ${cli} -c '${read}'`, `${runner} ${cli} --call '${read}'`);
+      for (const command of shapes) assert.equal(await bash(box, command), null, command);
+    }
+  }
+  const leadingFlags = ['npx --yes', 'npx -y', 'npx --no', 'npm exec --yes', 'npm exec -y'];
+  for (const flags of leadingFlags) {
+    for (const read of READS) {
+      const option = flags.startsWith('npx') ? '-p' : '--package';
+      const command = `${flags} ${option} ${read.split(' ')[0]} -c '${read}'`;
+      assert.equal(await bash(box, command), null, command);
+    }
+  }
+});
+
+test('a boolean runner flag still lets its true or false value pass to the started command', async (t) => {
+  const box = sandbox(t);
+  for (const flags of ['npx --yes true', 'npx -y false', 'npm exec --yes true']) {
+    await assertRefused(box, `${flags} psql ${HOSTED} -c 'DROP TABLE users'`);
+  }
+  await assertRefused(box, `npx --yes psql ${HOSTED} -c 'DROP TABLE users'`);
+  await assertRefused(box, `npx -p psql psql ${HOSTED} -c 'DROP TABLE users'`);
+  await assertRefused(box, `npx -p supabase -y psql ${HOSTED} -c 'DROP TABLE users'`);
+});

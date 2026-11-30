@@ -180,8 +180,14 @@ const RUNNER_VALUE_OPTIONS = new Set([
 ]);
 const ENV_VALUE_LETTERS = new Set(['u', 'C', 'S', 'P', 'L', 'U']);
 const ENV_VALUE_LONG = new Set(['--unset', '--chdir', '--split-string']);
-function optionGrammar({ valuelessLetters = [], valuelessLong = [], values = [] } = {}) {
-  return Object.freeze({ letters: new Set(valuelessLetters), long: new Set(valuelessLong), values: new Set(values) });
+const BOOLEAN_VALUE = /^(true|false)$/;
+function optionGrammar({ valuelessLetters = [], valuelessLong = [], values = [], booleans = [] } = {}) {
+  return Object.freeze({
+    letters: new Set(valuelessLetters),
+    long: new Set(valuelessLong),
+    values: new Set(values),
+    booleans: new Set(booleans),
+  });
 }
 const NO_OPTION_GRAMMAR = optionGrammar();
 const TIME_OPTIONS = optionGrammar({
@@ -189,11 +195,13 @@ const TIME_OPTIONS = optionGrammar({
   valuelessLong: ['--portability', '--verbose', '--quiet', '--append', '--help', '--version'],
   values: ['-o', '-f', '--output', '--format'],
 });
-const NPM_EXEC_OPTIONS = NO_OPTION_GRAMMAR;
+const NPM_BOOLEAN_FLAGS = ['-y', '--yes', '--no'];
+const NPX_OPTIONS = optionGrammar({ values: ['-p', '--package'], booleans: NPM_BOOLEAN_FLAGS });
+const NPM_EXEC_OPTIONS = optionGrammar({ values: ['--package'], booleans: NPM_BOOLEAN_FLAGS });
 const BUN_X_OPTIONS = optionGrammar({ values: ['-p', '--package'] });
 const UV_WITH_VALUES = ['--from', '--with', '--with-editable', '--with-requirements', '-p', '--python'];
 const PACKAGE_RUNNER_OPTIONS = new Map([
-  ['npx', NPM_EXEC_OPTIONS],
+  ['npx', NPX_OPTIONS],
   ['bunx', BUN_X_OPTIONS],
   ['uvx', optionGrammar({ values: UV_WITH_VALUES })],
 ]);
@@ -687,6 +695,12 @@ function separateValueOf(option, grammar) {
   return 'none';
 }
 
+function separateValueAt(words, index, grammar) {
+  const option = words[index].text;
+  if (!grammar.booleans.has(option)) return separateValueOf(option, grammar);
+  return BOOLEAN_VALUE.test(words[index + 1]?.text ?? '') ? 'certain' : 'none';
+}
+
 function candidateRuns(words, grammar, ledger) {
   const runs = [];
   let maybeValue = false;
@@ -700,7 +714,11 @@ function candidateRuns(words, grammar, ledger) {
       continue;
     }
     if (isOption(text)) {
-      maybeValue = separateValueOf(text, grammar) !== 'none';
+      const value = separateValueAt(words, index, grammar);
+      const next = words[index + 1];
+      const skipsValue = value === 'certain' && !maybeValue && next !== undefined && !isOption(next.text);
+      if (skipsValue) index += 1;
+      maybeValue = !skipsValue && value !== 'none';
       continue;
     }
     ledger.examine(words.length - index);
@@ -869,7 +887,7 @@ function callOptionsBeforeCommand(words, grammar) {
       if (!maybeValue) return calls;
       maybeValue = false;
     } else {
-      maybeValue = separateValueOf(text, grammar) !== 'none';
+      maybeValue = separateValueAt(words, index, grammar) !== 'none';
     }
   }
   return calls;
