@@ -7,6 +7,7 @@ const ENVIRONMENTS = new Set(['development', 'staging', 'production']);
 const MINIMUM_REASON_WORDS = 20;
 const BACKUP_FRESHNESS_MS = 24 * 60 * 60 * 1000;
 const RUNS_ALONE_KINDS = new Set(['call', 'do']);
+const UNSAFE_DISPLAY = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
 export function planSha256(bytes) {
   if (typeof bytes !== 'string' && !(bytes instanceof Uint8Array)) {
@@ -390,6 +391,10 @@ function fileLines(files) {
   );
 }
 
+function shownOnOneLine(line) {
+  return String(line).replace(UNSAFE_DISPLAY, (character) => `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`);
+}
+
 export function summarizePlan(plan) {
   const targets = asList(plan?.targets);
   const files = asList(plan?.files);
@@ -413,5 +418,5 @@ export function summarizePlan(plan) {
     '',
     'Backups:',
     ...targets.map((target) => `- ${target.name} (ref ${target.ref}): ${backupText(target.backup)}`),
-  ].join('\n');
+  ].map(shownOnOneLine).join('\n');
 }
