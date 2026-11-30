@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: parked
-Updated: 2026-11-30T05:33:05.274Z
+Updated: 2026-11-30T05:34:54.316Z
 Next ids: c1 D2 R6 S2
 
 ## Goal
@@ -11,13 +11,13 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-The MSP branch holds the owner-ruled gate change, reviewed clean: every reading of a wrapper or package runner call is judged and none dropped, a cd through such a reading adds a possible folder, and the extra prompts are risk 13 in the threat model and listed in the run's do-not-flag file. The 5.3 and 5.6 row tests now assert what their rows expect, and the full suite passes 909 of 909.
+The drive is stopped in round 9 validate with the MSP branch at 407efa2c. The owner-ruled change, reviewed clean, sits on the local branch owner-ruling/db-migration-plan-approval at 8fae7bf9, not pushed: every reading of a wrapper or package runner call is judged and none dropped, a cd through such a reading adds a possible folder, the extra prompts are risk 13 in the threat model, and the 5.3 and 5.6 row tests assert what their rows expect; the full suite passed 909 of 909 there.
 
 ## Next step
 
-The drive holds the run again from round 9 validate; when its wait returns, relay its next sentence and any pull request links.
+Owner chooses how the owner-ruled change ships: open its pull request outside the drive from owner-ruling/db-migration-plan-approval after merging main in, or fix the pipeline's R4 matcher and restore behaviour first and rerun.
 
-Needs: R4, R5, S1.
+Needs: R3, R4, R5, S1.
 
 ## Decisions in force
 
@@ -28,7 +28,7 @@ Needs: R4, R5, S1.
 - R2 Criterion 5.14 is unproven: the owner must confirm on a development project that a failed write query rolls back whole and that the apply prompt shows the plan summary, before the first production apply.
 - R3 The FEATURE branch feat/db-migration-plan-approval was cut from 04ff2ac6, before #361 merged; the gate Step edits db-gate.mjs and the threat model, which #361 also changed, so the FEATURE pull request may need main merged in.
 - R4 The drive cannot repair a locked test whose finding location starts with a criterion id, such as "5.3 (path:lines)": own_file_part in the pipeline's drive_steps.py keeps the id, so names_file never matches the path, and the two row tests for 5.3 and 5.6 stay open for that reason.
-- R5 The restarted drive re-judges round 9's findings against 407efa2c, the head before the owner-ruled change, so it may diagnose blockers that the MSP branch already fixes or accepts, or end in a draft pull request that lists them.
+- R5 The drive cannot carry a change made outside it: a drive stopped inside a review group resets the MSP branch to the head it noted before that group when it starts again, which dropped the owner-ruled commits once, and its locked-file rule refuses the 5.3 and 5.6 assertions because of R4.
 
 ## Settled, do not reopen
 
