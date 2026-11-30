@@ -1548,9 +1548,28 @@ function keychainServices(args, valueOptions) {
   };
 }
 
+function keychainGlobalOptions(args) {
+  let index = 0;
+  const options = [];
+  while (index < args.length && args[index].text.startsWith('-') && args[index].text !== '-') {
+    if (args[index].text === '--') return { options, rest: args.slice(index + 1) };
+    options.push(args[index]);
+    index += KEYCHAIN_GLOBAL_VALUE_OPTIONS.has(args[index].text) ? 2 : 1;
+  }
+  return { options, rest: args.slice(index) };
+}
+
+function readsCommandsFromInput(options) {
+  return options.some((option) => option.expands || (/^-[A-Za-z]+/.test(option.text) && /[ip]/.test(option.text.slice(1))));
+}
+
 function keychainRefusal(segment) {
   if (segment.command !== 'security') return null;
-  const rest = skipOptions(segment.args, KEYCHAIN_GLOBAL_VALUE_OPTIONS);
+  const { options, rest } = keychainGlobalOptions(segment.args);
+  if (readsCommandsFromInput(options)) {
+    return tokenDeny('security in interactive mode, which reads keychain commands from input the gate cannot see,');
+  }
+  if (rest[0]?.expands) return tokenDeny('security with a subcommand the gate cannot read');
   const subcommand = rest[0]?.text;
   const label = `security ${subcommand}`;
   if (subcommand === 'dump-keychain') return tokenDeny(label);
