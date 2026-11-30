@@ -155,8 +155,6 @@ const TWO_WORD_WRAPPERS = new Map([
   ['hatch', new Set(['run'])],
   ['rye', new Set(['run'])],
 ]);
-const DOTENV_VALUE_OPTIONS = new Set(['-e', '-v', '-c', '-p']);
-const ENV_CMD_VALUE_OPTIONS = new Set(['-f', '--file', '-e', '--environments', '-r', '--rc-file']);
 const SCOPED_COMMANDS = new Map([
   ['@railway/cli', 'railway'],
   ['@prisma/cli', 'prisma'],
@@ -180,6 +178,19 @@ const RUNNER_VALUE_OPTIONS = new Set([
 const ENV_VALUE_LETTERS = new Set(['u', 'C', 'S', 'P', 'L', 'U']);
 const ENV_VALUE_LONG = new Set(['--unset', '--chdir', '--split-string']);
 const NO_VALUELESS_FLAGS = Object.freeze({ letters: new Set(), long: new Set() });
+const TIME_VALUELESS_FLAGS = Object.freeze({
+  letters: new Set(['a', 'h', 'l', 'p', 'q', 'v']),
+  long: new Set(['--portability', '--verbose', '--quiet', '--append', '--help', '--version']),
+});
+const TIMEOUT_RUNNER = Object.freeze({
+  suppliesArguments: false,
+  runsShellText: false,
+  leadingOperands: 1,
+  valuelessFlags: {
+    letters: new Set(['f', 'p', 'v']),
+    long: new Set(['--foreground', '--preserve-status', '--verbose', '--help', '--version']),
+  },
+});
 const COMMAND_RUNNERS = new Map([
   ['xargs', {
     suppliesArguments: true,
@@ -213,18 +224,8 @@ const COMMAND_RUNNERS = new Map([
   ['nice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
   ['ionice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
   ['stdbuf', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
-  ['timeout', {
-    suppliesArguments: false,
-    runsShellText: false,
-    leadingOperands: 1,
-    valuelessFlags: { letters: new Set(['v']), long: new Set(['--foreground', '--preserve-status', '--verbose']) },
-  }],
-  ['gtimeout', {
-    suppliesArguments: false,
-    runsShellText: false,
-    leadingOperands: 1,
-    valuelessFlags: { letters: new Set(['v']), long: new Set(['--foreground', '--preserve-status', '--verbose']) },
-  }],
+  ['timeout', TIMEOUT_RUNNER],
+  ['gtimeout', TIMEOUT_RUNNER],
   ['setsid', {
     suppliesArguments: false,
     runsShellText: false,
@@ -607,7 +608,12 @@ function candidateRuns(words, valuelessFlags) {
   for (let index = 0; index < words.length; index += 1) {
     const text = words[index].text;
     if (text === '--' && !maybeValue) return [...runs, words.slice(index + 1)];
-    if (text.startsWith('-') && text !== '-' && !maybeValue) {
+    if (text === '--') {
+      runs.push(words.slice(index + 1));
+      maybeValue = false;
+      continue;
+    }
+    if (text.startsWith('-') && text !== '-') {
       maybeValue = mayTakeSeparateValue(text, valuelessFlags);
       continue;
     }
@@ -640,7 +646,8 @@ function envOptions(words) {
     const option = rest[0].text;
     if (option === '--') return { rest: rest.slice(1), splitString: null };
     if (option.startsWith('--')) {
-      const [name, attached] = option.split(/=(.*)/s);
+      const [written, attached] = option.split(/=(.*)/s);
+      const name = envLongName(written);
       const takesValue = ENV_VALUE_LONG.has(name);
       const value = !takesValue ? null : attached ?? rest[1]?.text ?? '';
       const after = takesValue && attached === undefined ? rest.slice(2) : rest.slice(1);
@@ -663,6 +670,11 @@ function envOptions(words) {
   return { rest, splitString: null };
 }
 
+function envLongName(written) {
+  if (written.length < 3) return written;
+  return [...ENV_VALUE_LONG].find((name) => name.startsWith(written)) ?? written;
+}
+
 function stripWrappers(words) {
   let env = {};
   let rest = words;
@@ -681,7 +693,7 @@ function stripWrappers(words) {
     if (SHELL_KEYWORDS.has(first) || name === 'nohup') {
       rest = rest.slice(1);
     } else if (name === 'time') {
-      rest = skipOptions(rest.slice(1), new Set());
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_VALUELESS_FLAGS), scripts: [] };
     } else if (name === 'env') {
       const parsed = envOptions(rest.slice(1));
       if (parsed.splitString !== null) {
@@ -710,16 +722,17 @@ function stripWrappers(words) {
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
       const call = findCallOption(rest.slice(1));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      rest = skipOptions(rest.slice(1), RUNNER_VALUE_OPTIONS);
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS), scripts: [] };
     } else if (TWO_WORD_WRAPPERS.has(name) && TWO_WORD_WRAPPERS.get(name).has(second)) {
       const call = findCallOption(rest.slice(2));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      rest = skipOptions(rest.slice(2), RUNNER_VALUE_OPTIONS);
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(2), NO_VALUELESS_FLAGS), scripts: [] };
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
-      rest = dashes === -1 ? skipOptions(rest.slice(1), DOTENV_VALUE_OPTIONS) : rest.slice(dashes + 1);
+      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS), scripts: [] };
+      rest = rest.slice(dashes + 1);
     } else if (name === 'env-cmd') {
-      rest = skipOptions(rest.slice(1), ENV_CMD_VALUE_OPTIONS);
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS), scripts: [] };
     } else if (name === 'cross-env' || name === 'cross-env-shell') {
       rest = rest.slice(1);
     } else if (PYTHON.test(name) && second === '-m' && rest.length > 2) {

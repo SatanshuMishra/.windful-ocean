@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { review } from '../db-gate.mjs';
+
+const NOW = '2026-11-29T12:00:00.000Z';
+const TOKEN_READ = 'find-generic-password -s claude-supabase-management -w';
+const TRANSCRIPT = /stays out of the transcript/;
+const SUPABASE_REFUSED = /refused outright|cannot see/;
+
+function sandbox(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'db-gate-runner-options-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'home');
+  const work = path.join(root, 'work');
+  fs.mkdirSync(home);
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(home, '.pg_service.conf'), '[app-prod]\nhost=db.example.com\nuser=postgres\n');
+  return { work, io: { readFile: (file) => fs.readFileSync(file, 'utf8'), home, env: {}, now: () => NOW } };
+}
+
+function bash(box, command) {
+  return review({ tool_name: 'Bash', tool_input: { command }, cwd: box.work }, box.io);
+}
+
+const OPTION_BEFORE_VALUE_OPTION = [
+  'timeout -f -k 5 10',
+  'timeout -p -s KILL 10',
+  'gtimeout --fore -k 5 10',
+  'timeout --pres -s TERM 10',
+  'echo x | xargs --verb -n 1',
+  'echo x | xargs --no-run -P 2',
+  'echo x | xargs -t --max-args 1 -n 1',
+  'parallel -q -j 2',
+  'echo x | parallel --dry-run -j 2',
+  'sudo -h -u root',
+  'sudo --pres -u root',
+  'nice -5 -n 3',
+  'ionice -t -c 3',
+  'stdbuf --x -o 0',
+  'setsid --wai -c',
+  'caffeinate -t 5 -w 1',
+  'chronic -x -e',
+  'watch --pre -n 1',
+];
+
+const WRAPPER_VALUE_OPTION = [
+  '/usr/bin/time -o f',
+  'time -o f',
+  'time -f %e',
+  'npx --cache /tmp',
+  'bunx --bun -p x',
+  'uvx --index-url x',
+  'uv run --index-url x',
+  'poetry run -C x',
+  'pnpm exec --reporter silent',
+  'yarn exec --cwd x',
+  'bun x --bun -p x',
+  'dotenv --debug x',
+  'env-cmd --verbose -f x',
+  'env --chd /tmp',
+  'env --uns HOME',
+];
+
+test('an option the gate cannot prove valueless never hides the command after a value option', async (t) => {
+  const box = sandbox(t);
+  for (const prefix of [...OPTION_BEFORE_VALUE_OPTION, ...WRAPPER_VALUE_OPTION]) {
+    const read = `${prefix} security ${TOKEN_READ}`;
+    const reset = `${prefix} supabase db reset --linked`;
+    const result = await bash(box, read);
+    assert.equal(result?.decision, 'deny', `${read}: ${JSON.stringify(result)}`);
+    assert.match(result.reason, TRANSCRIPT, read);
+    const resetResult = await bash(box, reset);
+    assert.equal(resetResult?.decision, 'deny', `${reset}: ${JSON.stringify(resetResult)}`);
+    assert.match(resetResult.reason, SUPABASE_REFUSED, reset);
+  }
+});
+
+test('an option ahead of a value option still lets the gate see destructive psql', async (t) => {
+  const box = sandbox(t);
+  const command = "timeout -f -k 5 10 psql service=app-prod -c 'drop table public.t'";
+  const result = await bash(box, command);
+  assert.notEqual(result, null, command);
+  assert.ok(['ask', 'deny'].includes(result.decision), `${command}: ${JSON.stringify(result)}`);
+});
+
+test('an abbreviated split-string option of env is read as the command text it carries', async (t) => {
+  const box = sandbox(t);
+  for (const command of [`env --split 'security ${TOKEN_READ}'`, `env --spl='security ${TOKEN_READ}'`]) {
+    const result = await bash(box, command);
+    assert.equal(result?.decision, 'deny', `${command}: ${JSON.stringify(result)}`);
+    assert.match(result.reason, TRANSCRIPT, command);
+  }
+});
+
+test('runners and wrappers running harmless commands stay unprompted', async (t) => {
+  const box = sandbox(t);
+  const harmless = [
+    'git ls-files | xargs grep -l security',
+    'git ls-files | xargs -0 grep supabase',
+    'git ls-files | xargs -n1 grep security',
+    "find . -name '*.md' -exec grep -l supabase {} +",
+    "env -S 'echo security'",
+    "env --split 'echo security'",
+    'nice -n 5 grep security notes.txt',
+    'timeout 5 grep supabase notes.txt',
+    'timeout -f 5 grep supabase notes.txt',
+    'npx -y prettier --check security.md',
+    'uv run --with x pytest -k supabase',
+    'time -p grep security notes.txt',
+    'dotenv -e .env -- grep security notes.txt',
+    'env-cmd -f .env grep supabase notes.txt',
+    'security find-generic-password -s other-item -w',
+    'supabase db reset',
+  ];
+  for (const command of harmless) assert.equal(await bash(box, command), null, command);
+});
