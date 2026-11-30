@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: parked
-Updated: 2026-11-30T05:18:48.992Z
+Updated: 2026-11-30T05:29:50.319Z
 Next ids: c1 D2 R5 S2
 
 ## Goal
@@ -11,11 +11,11 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-The drive is stopped in round 9 validate. The MSP worktree holds an uncommitted change under security review: the gate judges every reading of a wrapper or package runner call and drops none, the threat model logs the resulting extra prompts as risk 13, the run's do-not-flag file lists the two over-prompt kinds, and the 5.3 and 5.6 row tests gain the assertions they lacked; the full suite passes 907 of 907.
+The drive is stopped in round 9 validate. The MSP worktree holds an uncommitted change under security review: the gate judges every reading of a wrapper or package runner call and drops none, the threat model logs the resulting extra prompts as risk 13, the run's do-not-flag file lists the two over-prompt kinds, and the 5.3 and 5.6 row tests gain the assertions they lacked, and the gate judges later commands under every folder a possible reading may have moved to, closing a CRITICAL the security review found; the full suite passes 909 of 909 and the fix awaits a scoped re-check.
 
 ## Next step
 
-When the security review of the uncommitted worktree diff returns clean, commit it in the MSP worktree with an explicit pathspec, then run pipeline drive start and pipeline drive wait in the background.
+When the security re-check of the folder fix returns clean, commit the MSP worktree's change with an explicit pathspec, then run pipeline drive start and pipeline drive wait in the background.
 
 Needs: R4, S1.
 
