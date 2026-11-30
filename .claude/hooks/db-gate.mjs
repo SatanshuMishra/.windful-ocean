@@ -1620,19 +1620,17 @@ async function reviewBash(payload, judged, io) {
   return combine([applies ? planPath : judged, applies ? null : planPath, sql, refusals, token]);
 }
 
-function sqlField(input) {
-  if (input === null || typeof input !== 'object') return null;
-  const field = SQL_FIELDS.find((name) => typeof input[name] === 'string');
-  return field === undefined ? null : input[field];
+function sqlTexts(input) {
+  if (input === null || typeof input !== 'object') return [];
+  return SQL_FIELDS.flatMap((name) => [input[name]].flat()).filter((value) => typeof value === 'string');
 }
 
 async function reviewMcp(toolName, input, judged, io) {
   const parts = mcpParts(toolName);
   if (REFUSED_MCP_TOOLS.has(parts.lower)) return combine([judged, outright(`the MCP tool ${toolName}`)]);
   if (!isSqlTool(parts)) return judged;
-  const sql = sqlField(input);
-  if (sql === null) return judged;
-  const blocking = await blockingStatements(sql, io);
+  const blocking = [];
+  for (const sql of sqlTexts(input)) blocking.push(...(await blockingStatements(sql, io)));
   return combine([judged, blocking.length > 0 ? sqlDeny(blocking, toolName) : null]);
 }
 
