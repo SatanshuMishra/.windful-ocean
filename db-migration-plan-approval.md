@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: active
-Updated: 2026-11-30T01:17:52.682Z
+Updated: 2026-11-30T01:22:19.121Z
 Next ids: c1 D2 R4 S1
 
 ## Goal
@@ -15,7 +15,7 @@ The pipeline drive holds the run on FEATURE branch feat/db-migration-plan-approv
 
 ## Next step
 
-The drive entered review and runs it next.
+The drive entered validate and runs it next.
 
 ## Decisions in force
 
