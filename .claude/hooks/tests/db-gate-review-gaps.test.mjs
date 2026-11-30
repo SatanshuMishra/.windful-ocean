@@ -218,3 +218,28 @@ test('supabase --remote targets the linked hosted project', async (t) => {
   assertDecision(await bash(box, 'supabase db diff --remote'), 'ask', null, 'remote diff asks');
   assert.equal(await bash(box, 'supabase db reset'), null, 'local reset keeps its decision');
 });
+
+test('security fed its arguments by xargs or a variable is refused', async (t) => {
+  const box = sandbox(t);
+  const transcript = /stays out of the transcript/;
+  const forms = [
+    "printf 'find-generic-password -s claude-supabase-management -w' | xargs security",
+    "printf -- '-s claude-supabase-management -w' | xargs security find-generic-password",
+    'xargs security < cmds.txt',
+    'xargs -a cmds.txt security',
+    'echo find-generic-password -s claude-supabase-management -w | xargs -n 99 security',
+    'xargs -I{} security {} < cmds.txt',
+    'security find-generic-password -s claude-supabase-management $PRINT',
+    'security find-generic-password $ARGS',
+    'security add-generic-password -a me -w x $SERVICE',
+  ];
+  for (const command of forms) assertDecision(await bash(box, command), 'deny', transcript, command);
+  assert.equal(await bash(box, 'security find-generic-password -a "$USER" -s other-item -w'), null, 'expanding value of a known option');
+  assert.equal(await bash(box, 'security -q find-generic-password -s other-item -w'), null, 'another item');
+});
+
+test('supabase fed its arguments by xargs is refused', async (t) => {
+  const box = sandbox(t);
+  assertDecision(await bash(box, "echo 'db reset --linked' | xargs supabase"), 'deny', /refused outright/, 'xargs supabase');
+  assertDecision(await bash(box, 'echo abcdefghijklmnopqrst | xargs supabase projects delete'), 'deny', /refused outright/, 'xargs delete');
+});

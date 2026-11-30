@@ -531,8 +531,9 @@ function skipOptions(words, valueOptions) {
 function stripWrappers(words) {
   let env = {};
   let rest = words;
+  let addsHiddenArguments = false;
   for (;;) {
-    if (rest.length === 0) return { env, rest };
+    if (rest.length === 0) return { env, addsHiddenArguments, rest };
     const first = rest[0].text;
     const assignment = ASSIGNMENT.exec(first);
     if (assignment) {
@@ -551,19 +552,20 @@ function stripWrappers(words) {
     } else if (name === 'env') {
       rest = skipOptions(rest.slice(1), ENV_VALUE_OPTIONS);
     } else if (name === 'command') {
-      if (second === '-v' || second === '-V') return { env, rest: [] };
+      if (second === '-v' || second === '-V') return { env, addsHiddenArguments, rest: [] };
       rest = skipOptions(rest.slice(1), new Set());
     } else if (name === 'exec') {
       rest = skipOptions(rest.slice(1), EXEC_VALUE_OPTIONS);
     } else if (name === 'xargs') {
+      addsHiddenArguments = true;
       rest = skipOptions(rest.slice(1), XARGS_VALUE_OPTIONS);
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
       const call = findCallOption(rest.slice(1));
-      if (call !== null) return { env, rest: [], shellCommand: call };
+      if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
       rest = skipOptions(rest.slice(1), RUNNER_VALUE_OPTIONS);
     } else if (TWO_WORD_WRAPPERS.has(name) && TWO_WORD_WRAPPERS.get(name).has(second)) {
       const call = findCallOption(rest.slice(2));
-      if (call !== null) return { env, rest: [], shellCommand: call };
+      if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
       rest = skipOptions(rest.slice(2), RUNNER_VALUE_OPTIONS);
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
@@ -578,9 +580,9 @@ function stripWrappers(words) {
       rest = rest.slice(1);
     } else if (SHELLS.has(name)) {
       const shellCommand = shellCommandOf(rest.slice(1));
-      return shellCommand === null ? { env, rest } : { env, rest: [], shellCommand };
+      return shellCommand === null ? { env, addsHiddenArguments, rest } : { env, addsHiddenArguments, rest: [], shellCommand };
     } else {
-      return { env, rest };
+      return { env, addsHiddenArguments, rest };
     }
   }
 }
@@ -1259,6 +1261,7 @@ function walkCommand(text, context, visitor) {
       ...segment,
       env: stripped.env,
       envWords,
+      addsHiddenArguments: stripped.addsHiddenArguments,
       command: commandName(stripped.rest[0].text),
       args: stripped.rest.slice(1),
     };
@@ -1545,6 +1548,7 @@ function supabaseCall(segment) {
 
 function supabaseRefusal(segment) {
   if (segment.command !== 'supabase') return null;
+  if (segment.addsHiddenArguments) return outright('supabase run through xargs, which adds arguments the gate cannot see,');
   const call = supabaseCall(segment);
   const has = (pair) => call.pairs.has(pair);
   const remote = call.linked || call.remoteDbUrl;
@@ -1561,9 +1565,10 @@ function namesManagementService(value) {
 
 function keychainServices(args, valueOptions) {
   const parsed = parseClientOptions(args, valueOptions, new Set());
+  const hidden = parsed.positionals.some((word) => word.expands);
   return {
-    prints: parsed.options.some((option) => option.key === 'w' || option.key === 'g'),
-    services: parsed.options.filter((option) => option.key === 's').map((option) => option.value),
+    prints: hidden || parsed.options.some((option) => option.key === 'w' || option.key === 'g'),
+    services: [...parsed.options.filter((option) => option.key === 's').map((option) => option.value), ...(hidden ? [null] : [])],
   };
 }
 
@@ -1584,6 +1589,7 @@ function readsCommandsFromInput(options) {
 
 function keychainRefusal(segment) {
   if (segment.command !== 'security') return null;
+  if (segment.addsHiddenArguments) return tokenDeny('security run through xargs, which adds arguments the gate cannot see,');
   const { options, rest } = keychainGlobalOptions(segment.args);
   if (readsCommandsFromInput(options)) {
     return tokenDeny('security in interactive mode, which reads keychain commands from input the gate cannot see,');
