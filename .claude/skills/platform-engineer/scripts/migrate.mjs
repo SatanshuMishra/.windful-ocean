@@ -723,6 +723,10 @@ async function planTargets(declaredTargets, context) {
   return targets;
 }
 
+function profileWords(profile) {
+  return profile === undefined ? '' : ` --profile ${shellWord(profile)}`;
+}
+
 async function writePlanFile(outPath, bytes) {
   try {
     await writeFile(outPath, bytes, { mode: 0o600 });
@@ -759,7 +763,7 @@ async function runPlan(flags, io, report) {
     const digest = planSha256(bytes);
     secretReport.out(`Plan written to ${outPath}`);
     secretReport.out(`sha256 ${digest}`);
-    secretReport.out(`Apply it with: ${INSTALLED_COMMAND} apply --plan ${shellWord(outPath)} --sha256 ${digest}`);
+    secretReport.out(`Apply it with: ${INSTALLED_COMMAND} apply --plan ${shellWord(outPath)} --sha256 ${digest}${profileWords(flags.get('--profile'))}`);
     secretReport.out('');
     secretReport.out(summarizePlan(plan));
     return 0;

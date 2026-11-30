@@ -50,7 +50,7 @@ A Supabase project takes the plan path below: one approval per run across every 
    node ~/.claude/skills/platform-engineer/scripts/migrate.mjs apply --plan <absolute path> --sha256 <printed digest>
    ```
 
-   Nothing goes before or beside it: no variable assignment, no `cd`, no second command, no copy of the script from a worktree. Any other spelling is denied. Its one permission prompt is the user's approval for every target; the apply then changes each target in plan order, development first, verifies it through the reader service, and stops at the first failure, leaving later targets unchanged. Report the result per `procedures/handback.md`.
+   A plan made with `--profile <name>` prints its apply with the same `--profile <name>` at the end, and the apply refuses a plan sealed under another profile. Nothing goes before or beside it: no variable assignment, no `cd`, no second command, no copy of the script from a worktree. Any other spelling is denied. Its one permission prompt is the user's approval for every target; the apply then changes each target in plan order, development first, verifies it through the reader service, and stops at the first failure, leaving later targets unchanged. Report the result per `procedures/handback.md`.
 6. When approval is withheld, or the run is unattended and no one can answer the prompt, run nothing: hand over the plan path and its sha256 per `procedures/handback.md` and continue with the rest of the task.
 
 ## Other databases

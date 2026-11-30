@@ -20,6 +20,7 @@ const MIGRATE_SCRIPT = 'migrate.mjs';
 const READER_SETUP_SCRIPT = 'reader-setup.mjs';
 const READER_SETUP_API_FLAG = '--via-management-api';
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const TOKEN_PROFILE = /^[A-Za-z0-9._-]{1,64}$/;
 const SUPABASE_VALUE_OPTIONS = new Set([
   '--db-url', '--workdir', '--profile', '-o', '--output', '--dns-resolver', '--network-id', '--project-ref', '-p', '--password',
 ]);
@@ -1444,12 +1445,13 @@ function installedApply(text, io) {
   if (segments.length !== 1 || nested.length > 0) return null;
   const [segment] = segments;
   if (segment.pipedIn || segment.redirects.length > 0 || segment.heredocs.length > 0) return null;
-  if (segment.words.length !== 7 || segment.words.some((word) => word.expands)) return null;
-  const [runner, script, verb, planFlag, planWord, digestFlag, digestWord] = segment.words;
+  if (![7, 9].includes(segment.words.length) || segment.words.some((word) => word.expands)) return null;
+  const [runner, script, verb, planFlag, planWord, digestFlag, digestWord, profileFlag, profileWord] = segment.words;
   if (runner.text !== 'node' || !isInstalledMigrate(script, io)) return null;
   if (verb.text !== 'apply' || planFlag.text !== '--plan' || digestFlag.text !== '--sha256') return null;
   if (!path.isAbsolute(planWord.text) || !PLAN_DIGEST.test(digestWord.text)) return null;
-  return { planPath: planWord.text, digest: digestWord.text };
+  if (profileFlag !== undefined && (profileFlag.text !== '--profile' || !TOKEN_PROFILE.test(profileWord.text))) return null;
+  return { planPath: planWord.text, digest: digestWord.text, profile: profileWord?.text ?? null };
 }
 
 function readPlanText(planPath, io) {
@@ -1484,7 +1486,8 @@ async function reviewApply(command, io) {
   const planIo = { readFile: (file) => io.readFile(file), now: typeof io.now === 'function' ? io.now : () => new Date() };
   const errors = await withParser(() => rules.validatePlan(plan, planIo));
   if (errors.length > 0) return planDeny(`the plan is not valid: ${errors.join('; ')}`);
-  return { decision: 'ask', reason: `${rules.summarizePlan(plan)}\n\nRule: ${RULE}` };
+  const profile = shape.profile === null ? '' : `\n\nManagement API token profile: ${shape.profile}`;
+  return { decision: 'ask', reason: `${rules.summarizePlan(plan)}${profile}\n\nRule: ${RULE}` };
 }
 
 function planCopyDecision(segment, io) {
