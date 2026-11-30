@@ -171,6 +171,7 @@ const WORKSPACE_OPTIONS = new Set(['--filter', '-F', '--workspace', '-w']);
 const RECURSIVE_OPTIONS = new Set(['-r', '--recursive', '-ws', '--workspaces']);
 const RUN_VALUE_OPTIONS = new Set(['--script-shell', '--resume-from', '--shell', '--elide-lines', '--reporter']);
 const CD_OPTION = /^(-[LPe@]+|--)$/;
+const BARE_COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 const DB_SCRIPT_NAME = /migrat|db|prisma|drizzle|knex|sequelize|typeorm|alembic|supabase|seed|schema|sql/i;
 const RUNNER_VALUE_OPTIONS = new Set([
   '-p', '--package', '--with', '--with-requirements', '--python', '--from', '--env-file', '--project',
@@ -710,11 +711,17 @@ function candidateRuns(words, grammar, ledger) {
   return runs;
 }
 
+function isBareCommandName(text) {
+  return BARE_COMMAND_NAME.test(text);
+}
+
 function withoutRepeatedCommand(runs) {
   const starts = new Set(runs.map((run) => run[0]));
   return runs.filter((run) => {
     const following = run[1]?.text === '--' ? run[2] : run[1];
-    return following === undefined || !starts.has(following) || commandName(run[0].text) !== commandName(following.text);
+    const repeatsCommand = following !== undefined && starts.has(following) && isBareCommandName(following.text)
+      && commandName(run[0].text) === following.text.toLowerCase();
+    return !repeatsCommand;
   });
 }
 

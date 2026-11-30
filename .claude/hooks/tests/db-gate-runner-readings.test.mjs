@@ -61,3 +61,22 @@ test('a call option written before the started command is still read as the runn
   ];
   for (const command of calls) await assertRefused(box, command);
 });
+
+test('a psql connection URI whose path ends in /psql is never mistaken for a repeat of the psql command', async (t) => {
+  const box = sandbox(t);
+  const urisEndingInPsql = [
+    'postgresql://postgres@db.example.com/app?application_name=/psql',
+    'postgresql://postgres@db.example.com/psql',
+    'postgres://postgres@db.example.com/PSQL',
+  ];
+  const destructive = ["-c 'DROP TABLE users'", "-c 'UPDATE users SET admin = true'", '-f drop.sql'];
+  const wrappers = [
+    'nice -5', 'time --foo', 'sudo --foo', 'dotenv --foo', 'env-cmd --foo', 'timeout --foo 10',
+    'npx --foo', 'uv run --no-project', 'pnpm exec --silent', 'npm exec --foo', 'bunx --foo',
+  ];
+  for (const wrapper of wrappers) {
+    for (const uri of urisEndingInPsql) {
+      for (const sql of destructive) await assertRefused(box, `${wrapper} psql '${uri}' -h localhost ${sql}`);
+    }
+  }
+});
