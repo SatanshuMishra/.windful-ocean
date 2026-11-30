@@ -177,9 +177,75 @@ const RUNNER_VALUE_OPTIONS = new Set([
   '--directory', '--group', '--extra', '--index', '--cwd', '--prefix', '-C', '-w', '--workspace',
   '--filter', '-F',
 ]);
-const SUDO_VALUE_OPTIONS = new Set(['-u', '-g', '-p', '-C', '-D', '-r', '-t', '-U', '-T', '-h']);
-const ENV_VALUE_OPTIONS = new Set(['-u', '--unset', '-C', '--chdir']);
-const XARGS_VALUE_OPTIONS = new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a']);
+const ENV_VALUE_LETTERS = new Set(['u', 'C', 'S', 'P', 'L', 'U']);
+const ENV_VALUE_LONG = new Set(['--unset', '--chdir', '--split-string']);
+const NO_VALUELESS_FLAGS = Object.freeze({ letters: new Set(), long: new Set() });
+const COMMAND_RUNNERS = new Map([
+  ['xargs', {
+    suppliesArguments: true,
+    runsShellText: false,
+    leadingOperands: 0,
+    valuelessFlags: {
+      letters: new Set(['0', 'o', 'p', 'r', 't', 'x', 'i', 'e', 'l']),
+      long: new Set(['--null', '--interactive', '--no-run-if-empty', '--verbose', '--exit', '--open-tty', '--show-limits', '--version', '--help']),
+    },
+  }],
+  ['parallel', { suppliesArguments: true, runsShellText: true, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
+  ['watch', {
+    suppliesArguments: false,
+    runsShellText: true,
+    leadingOperands: 0,
+    valuelessFlags: { letters: new Set(['b', 'c', 'd', 'e', 'f', 'g', 'p', 'r', 't', 'w', 'x']), long: new Set() },
+  }],
+  ['sudo', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 0,
+    valuelessFlags: {
+      letters: new Set(['A', 'B', 'b', 'E', 'e', 'H', 'i', 'K', 'k', 'l', 'n', 'P', 'S', 's', 'V', 'v']),
+      long: new Set([
+        '--askpass', '--bell', '--background', '--preserve-env', '--edit', '--set-home', '--login', '--remove-timestamp',
+        '--reset-timestamp', '--list', '--non-interactive', '--preserve-groups', '--stdin', '--shell', '--version',
+        '--validate', '--help',
+      ]),
+    },
+  }],
+  ['nice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
+  ['ionice', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
+  ['stdbuf', { suppliesArguments: false, runsShellText: false, leadingOperands: 0, valuelessFlags: NO_VALUELESS_FLAGS }],
+  ['timeout', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 1,
+    valuelessFlags: { letters: new Set(['v']), long: new Set(['--foreground', '--preserve-status', '--verbose']) },
+  }],
+  ['gtimeout', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 1,
+    valuelessFlags: { letters: new Set(['v']), long: new Set(['--foreground', '--preserve-status', '--verbose']) },
+  }],
+  ['setsid', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 0,
+    valuelessFlags: { letters: new Set(['c', 'f', 'w']), long: new Set(['--ctty', '--fork', '--wait']) },
+  }],
+  ['caffeinate', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 0,
+    valuelessFlags: { letters: new Set(['d', 'i', 'm', 's', 'u']), long: new Set() },
+  }],
+  ['chronic', {
+    suppliesArguments: false,
+    runsShellText: false,
+    leadingOperands: 0,
+    valuelessFlags: { letters: new Set(['e', 'v']), long: new Set() },
+  }],
+]);
+const FIND_EXEC_ACTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
+const FIND_EXEC_ENDS = new Set([';', '+']);
 const EXEC_VALUE_OPTIONS = new Set(['-a']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash']);
 const SHELL_KEYWORDS = new Set(['!', '{', '}', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
@@ -528,6 +594,75 @@ function skipOptions(words, valueOptions) {
   return rest;
 }
 
+function mayTakeSeparateValue(option, valuelessFlags) {
+  if (option.startsWith('--')) return !option.includes('=') && !valuelessFlags.long.has(option);
+  const letters = [...option.slice(1)];
+  const valueAt = letters.findIndex((letter) => !valuelessFlags.letters.has(letter));
+  return valueAt === letters.length - 1;
+}
+
+function candidateRuns(words, valuelessFlags) {
+  const runs = [];
+  let maybeValue = false;
+  for (let index = 0; index < words.length; index += 1) {
+    const text = words[index].text;
+    if (text === '--' && !maybeValue) return [...runs, words.slice(index + 1)];
+    if (text.startsWith('-') && text !== '-' && !maybeValue) {
+      maybeValue = mayTakeSeparateValue(text, valuelessFlags);
+      continue;
+    }
+    runs.push(words.slice(index));
+    if (!maybeValue) return runs;
+    maybeValue = false;
+  }
+  return runs;
+}
+
+function runnerRuns(words, runner) {
+  return candidateRuns(words, runner.valuelessFlags)
+    .map((run) => run.slice(runner.leadingOperands))
+    .filter((run) => run.length > 0);
+}
+
+function findExecRuns(words) {
+  return words.flatMap((word, index) => {
+    if (!FIND_EXEC_ACTIONS.has(word.text)) return [];
+    const tail = words.slice(index + 1);
+    const end = tail.findIndex((part) => FIND_EXEC_ENDS.has(part.text));
+    const run = end === -1 ? tail : tail.slice(0, end);
+    return run.length === 0 ? [] : [run];
+  });
+}
+
+function envOptions(words) {
+  let rest = words;
+  while (rest.length > 0 && rest[0].text.startsWith('-') && rest[0].text !== '-') {
+    const option = rest[0].text;
+    if (option === '--') return { rest: rest.slice(1), splitString: null };
+    if (option.startsWith('--')) {
+      const [name, attached] = option.split(/=(.*)/s);
+      const takesValue = ENV_VALUE_LONG.has(name);
+      const value = !takesValue ? null : attached ?? rest[1]?.text ?? '';
+      const after = takesValue && attached === undefined ? rest.slice(2) : rest.slice(1);
+      if (name === '--split-string') return { rest: after, splitString: value };
+      rest = after;
+      continue;
+    }
+    const letters = option.slice(1);
+    const valueAt = [...letters].findIndex((letter) => ENV_VALUE_LETTERS.has(letter));
+    if (valueAt === -1) {
+      rest = rest.slice(1);
+      continue;
+    }
+    const attached = letters.slice(valueAt + 1);
+    const value = attached.length > 0 ? attached : rest[1]?.text ?? '';
+    const after = attached.length > 0 ? rest.slice(1) : rest.slice(2);
+    if (letters[valueAt] === 'S') return { rest: after, splitString: value };
+    rest = after;
+  }
+  return { rest, splitString: null };
+}
+
 function stripWrappers(words) {
   let env = {};
   let rest = words;
@@ -547,18 +682,31 @@ function stripWrappers(words) {
       rest = rest.slice(1);
     } else if (name === 'time') {
       rest = skipOptions(rest.slice(1), new Set());
-    } else if (name === 'sudo') {
-      rest = skipOptions(rest.slice(1), SUDO_VALUE_OPTIONS);
     } else if (name === 'env') {
-      rest = skipOptions(rest.slice(1), ENV_VALUE_OPTIONS);
+      const parsed = envOptions(rest.slice(1));
+      if (parsed.splitString !== null) {
+        return {
+          env,
+          addsHiddenArguments: addsHiddenArguments || parsed.rest.length > 0,
+          rest: [],
+          shellCommand: `env ${parsed.splitString}`,
+        };
+      }
+      rest = parsed.rest;
     } else if (name === 'command') {
       if (second === '-v' || second === '-V') return { env, addsHiddenArguments, rest: [] };
       rest = skipOptions(rest.slice(1), new Set());
     } else if (name === 'exec') {
       rest = skipOptions(rest.slice(1), EXEC_VALUE_OPTIONS);
-    } else if (name === 'xargs') {
-      addsHiddenArguments = true;
-      rest = skipOptions(rest.slice(1), XARGS_VALUE_OPTIONS);
+    } else if (COMMAND_RUNNERS.has(name)) {
+      const runner = COMMAND_RUNNERS.get(name);
+      const runs = runnerRuns(rest.slice(1), runner);
+      const hidden = addsHiddenArguments || runner.suppliesArguments;
+      return runner.runsShellText
+        ? { env, addsHiddenArguments: hidden, rest: [], runs: [], scripts: runs.map((run) => run.map((word) => word.text).join(' ')) }
+        : { env, addsHiddenArguments: hidden, rest: [], runs, scripts: [] };
+    } else if (name === 'find' && findExecRuns(rest).length > 0) {
+      return { env, addsHiddenArguments, rest, runs: findExecRuns(rest), runsAddHiddenArguments: true, scripts: [] };
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
       const call = findCallOption(rest.slice(1));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
@@ -1241,32 +1389,38 @@ function walkCommand(text, context, visitor) {
   const opening = visitor.open(allWords);
   if (opening.stop !== null) return [opening.stop];
   let cwd = context.cwd;
-  const results = raw.flatMap((segment) => {
-    const inner = { ...context, allWords, cwd };
-    const stripped = stripWrappers(segment.words);
-    if (stripped.shellCommand !== undefined) {
-      return walkCommand(stripped.shellCommand, { ...inner, depth: inner.depth + 1 }, visitor);
-    }
-    if (stripped.rest.length === 0) return [];
+  const visitWords = (segment, words, inner, outer) => {
+    const stripped = stripWrappers(words);
+    const hidden = inner.addsHiddenArguments === true || stripped.addsHiddenArguments;
+    const nested = { ...inner, depth: inner.depth + 1, addsHiddenArguments: hidden };
+    if (stripped.shellCommand !== undefined) return walkCommand(stripped.shellCommand, nested, visitor);
+    const envWords = [
+      ...outer.envWords,
+      ...words.slice(0, words.length - stripped.rest.length).map((word) => word.text).filter((word) => ASSIGNMENT.test(word)),
+    ];
+    const env = { ...outer.env, ...stripped.env };
+    const runInner = { ...inner, addsHiddenArguments: hidden || stripped.runsAddHiddenArguments === true };
+    const runResults = (stripped.runs ?? []).flatMap((run) => visitWords(segment, run, runInner, { env, envWords }));
+    const scriptResults = (stripped.scripts ?? []).flatMap((script) => walkCommand(script, nested, visitor));
+    const delegated = [...runResults, ...scriptResults];
+    if (stripped.rest.length === 0) return delegated;
     const head = commandName(stripped.rest[0].text);
     if (head === 'cd' || head === 'pushd') {
       const target = stripped.rest.slice(1).find((word) => !CD_OPTION.test(word.text));
       cwd = target === undefined || target.expands || target.text === '-' ? null : resolveFile(target.text, inner);
-      return [];
+      return delegated;
     }
-    const envWords = segment.words.slice(0, segment.words.length - stripped.rest.length)
-      .map((word) => word.text)
-      .filter((word) => ASSIGNMENT.test(word));
     const prepared = {
       ...segment,
-      env: stripped.env,
+      env,
       envWords,
-      addsHiddenArguments: stripped.addsHiddenArguments,
-      command: commandName(stripped.rest[0].text),
+      addsHiddenArguments: hidden,
+      command: head,
       args: stripped.rest.slice(1),
     };
-    return visitor.segment(prepared, inner);
-  });
+    return [...delegated, ...visitor.segment(prepared, inner)];
+  };
+  const results = raw.flatMap((segment) => visitWords(segment, segment.words, { ...context, allWords, cwd }, { env: {}, envWords: [] }));
   return [...opening.extra, ...results];
 }
 
@@ -1548,7 +1702,7 @@ function supabaseCall(segment) {
 
 function supabaseRefusal(segment) {
   if (segment.command !== 'supabase') return null;
-  if (segment.addsHiddenArguments) return outright('supabase run through xargs, which adds arguments the gate cannot see,');
+  if (segment.addsHiddenArguments) return outright('supabase run by a command that adds arguments the gate cannot see,');
   const call = supabaseCall(segment);
   const has = (pair) => call.pairs.has(pair);
   const remote = call.linked || call.remoteDbUrl;
@@ -1589,7 +1743,7 @@ function readsCommandsFromInput(options) {
 
 function keychainRefusal(segment) {
   if (segment.command !== 'security') return null;
-  if (segment.addsHiddenArguments) return tokenDeny('security run through xargs, which adds arguments the gate cannot see,');
+  if (segment.addsHiddenArguments) return tokenDeny('security run by a command that adds arguments the gate cannot see,');
   const { options, rest } = keychainGlobalOptions(segment.args);
   if (readsCommandsFromInput(options)) {
     return tokenDeny('security in interactive mode, which reads keychain commands from input the gate cannot see,');

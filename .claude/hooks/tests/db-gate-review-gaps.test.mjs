@@ -243,3 +243,58 @@ test('supabase fed its arguments by xargs is refused', async (t) => {
   assertDecision(await bash(box, "echo 'db reset --linked' | xargs supabase"), 'deny', /refused outright/, 'xargs supabase');
   assertDecision(await bash(box, 'echo abcdefghijklmnopqrst | xargs supabase projects delete'), 'deny', /refused outright/, 'xargs delete');
 });
+
+test('security and supabase run by any command runner are refused whatever options precede them', async (t) => {
+  const box = sandbox(t);
+  const transcript = /stays out of the transcript/;
+  const outright = /refused outright/;
+  const token = 'find-generic-password -s claude-supabase-management -w';
+  const securityForms = [
+    `printf '${token}' | xargs -I{} sh -c 'security {}'`,
+    "echo x | xargs -0 -L1 -I% sh -c 'security %'",
+    `echo ${token} | xargs -J % security %`,
+    'echo x | xargs -R 1 security find-generic-password -s claude-supabase-management',
+    'echo x | xargs --process-slot-var V security',
+    `echo ${token} | parallel security`,
+    "parallel 'security {}' ::: x",
+    `find . -maxdepth 0 -exec security ${token} \;`,
+    'find . -maxdepth 0 -ok security {} \;',
+    `env -S 'security ${token}'`,
+    `env -iS 'security ${token}'`,
+    `env -P /usr/bin security ${token}`,
+    `nice -n 5 security ${token}`,
+    `timeout -s KILL 5 security ${token}`,
+    `sudo --user root security ${token}`,
+    `stdbuf -o0 security ${token}`,
+    `watch -n 1 security ${token}`,
+  ];
+  for (const command of securityForms) assertDecision(await bash(box, command), 'deny', transcript, command);
+  const supabaseForms = [
+    "echo 'db reset --linked' | xargs -I{} sh -c 'supabase {}'",
+    `echo 'db reset --linked' | xargs sh -c 'supabase "$@"' _`,
+    "echo 'db reset --linked' | xargs -J % supabase %",
+    'echo x | xargs -S 255 -I % supabase %',
+    'echo x | xargs -tJ % supabase %',
+    'echo x | xargs --arg-file f supabase',
+    'echo x | xargs --max-procs 2 supabase',
+    'echo x | xargs --delimiter , supabase',
+    'echo x | xargs --max-chars 99 supabase',
+    'find . -maxdepth 0 -execdir supabase db reset --linked +',
+    "env -S 'supabase db reset --linked'",
+    'nice supabase db reset --linked',
+    'timeout 60 supabase db reset --linked',
+  ];
+  for (const command of supabaseForms) assertDecision(await bash(box, command), 'deny', outright, command);
+  const harmless = [
+    'git ls-files | xargs grep -l security',
+    'git ls-files | xargs -0 grep supabase',
+    'git ls-files | xargs -n1 grep security',
+    "find . -name '*.md' -exec grep -l supabase {} +",
+    "env -S 'echo security'",
+    'nice -n 5 grep security notes.txt',
+    'timeout 5 grep supabase notes.txt',
+    'security find-generic-password -s other-item -w',
+    'supabase db reset',
+  ];
+  for (const command of harmless) assert.equal(await bash(box, command), null, command);
+});
