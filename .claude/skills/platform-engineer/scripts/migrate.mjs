@@ -687,7 +687,7 @@ async function planTarget(declared, context) {
   const { ref, readerService } = declared;
   if (!readers.has(readerService)) {
     throw new Refusal([
-      `target ${ref} has no reader service ${readerService} in ~/.pg_service.conf; set it up first with reader-setup.mjs --via-management-api --service ${readerService} --supabase-ref ${ref}`,
+      `target ${ref} has no reader service ${readerService} in ~/.pg_service.conf; ask the owner to set it up with reader-setup.mjs --via-management-api --service ${readerService} --supabase-ref ${ref}, which the database gate asks them to approve`,
     ]);
   }
   const name = await readProjectName(api, ref);

@@ -18,7 +18,7 @@ In scope: a mistaken agent, an overreaching agent, and a prompt-injected agent t
 
 | ID | Statement | Control |
 |---|---|---|
-| DG1 | Every database change asks. | Per-segment command-word matching after wrapper removal: database clients, restores, migration apply verbs, remote or unknown Supabase and Railway commands, package scripts, make-style targets, Railway MCP change tools, SQL-named MCP tools, and in `judge` any command naming `migrate.mjs` with `apply`, so an unattended run is refused the apply. |
+| DG1 | Every database change asks. | Per-segment command-word matching after wrapper removal: database clients, restores, migration apply verbs, remote or unknown Supabase and Railway commands, package scripts, make-style targets, Railway MCP change tools, SQL-named MCP tools, and in `judge` any command naming `migrate.mjs` with `apply`, or `reader-setup.mjs` with `--via-management-api`, so an unattended run is refused the apply and the reader setup. `review` follows the same package scripts `judge` reads. |
 | DG2 | Database credentials deny. | pg password and service files, `PGPASSFILE`, `PGSERVICEFILE` and `PGSYSCONFDIR` anywhere in the command, `railway variables` without a set, Railway credential MCP tools. |
 | DG3 | Reader reads pass with no prompt. | A `<database>-reader` service the user's service file maps to `claude_reader`, no other connection setting or PG variable, and all SQL visible, free of read-only overrides and limited to allowlisted psql meta-commands. |
 | DG4 | Faults deny. | Unparsable input, a malformed payload or a thrown error denies with a reason beginning `database gate fault`; so does SQL the gate must class when the parser cannot load, naming `node scripts/dotfiles/cli.mjs deps`; the script always exits 0. |

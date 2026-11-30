@@ -17,6 +17,8 @@ const URI_PATTERN = /(postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|sq
 const MAKE_TARGET = /migrat|db[:_-]?(push|reset|seed|deploy|drop|migrate)/i;
 const SQL_TOOL = /^(execute|run|apply)[_-]?(sql|query|migration)s?$/i;
 const MIGRATE_SCRIPT = 'migrate.mjs';
+const READER_SETUP_SCRIPT = 'reader-setup.mjs';
+const READER_SETUP_API_FLAG = '--via-management-api';
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const INSTALLED_MIGRATE = '.claude/skills/platform-engineer/scripts/migrate.mjs';
 const INSTALLED_MIGRATE_SPELLED = `~/${INSTALLED_MIGRATE}`;
@@ -1167,9 +1169,19 @@ function migrateVerb(segment) {
   return null;
 }
 
+function readerSetupThroughApi(segment) {
+  const words = [{ text: segment.command, expands: false }, ...segment.args];
+  const scriptAt = words.findIndex((word) => basename(word.text).toLowerCase() === READER_SETUP_SCRIPT);
+  if (scriptAt === -1) return false;
+  return words.slice(scriptAt + 1).some((word) => word.expands || word.text === READER_SETUP_API_FLAG);
+}
+
 function classifySegment(segment, context) {
   const command = segment.command;
   if (migrateVerb(segment) === 'apply') return ask('migrate.mjs apply, which changes Supabase databases', 'migrate.mjs apply');
+  if (readerSetupThroughApi(segment)) {
+    return ask('reader-setup.mjs through the Management API, which creates or re-grants the reader role on a live database', `reader-setup.mjs ${READER_SETUP_API_FLAG}`);
+  }
   if (command === 'railway') return classifyRailway(segment);
   if (command === 'psql' || command === 'pg_dump') return classifyPostgresClient(segment, context);
   if (OTHER_CLIENTS.has(command) || (command === 'cockroach' && positionals(segment.args)[0] === 'sql')) {

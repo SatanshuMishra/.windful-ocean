@@ -42,7 +42,7 @@ With the token stored, the human sets up a Supabase project's reader with no own
 node ~/.claude/skills/platform-engineer/scripts/reader-setup.mjs --via-management-api --service <database>-reader --supabase-ref <project ref> --pii-file <file>
 ```
 
-It sends the setup block below and a guard that raises when the gap check finds a row as one write query through the Management API, so a gap rolls the whole setup back and is listed. The PII file is the list proposed in step 1 below. Only after that succeeds does it write the `[<database>-reader]` section and the `~/.pgpass` line, printing no secret. `--refresh` with `--via-management-api` re-grants after a migration, leaving out the role creation and changing neither file. The plan path needs a reader service on every target, so set this up before the first plan.
+It sends the setup block below and a guard that raises when the gap check finds a row as one write query through the Management API, so a gap rolls the whole setup back and is listed. The PII file is the list proposed in step 1 below. Only after that succeeds does it write the `[<database>-reader]` section and the `~/.pgpass` line, printing no secret. `--refresh` with `--via-management-api` re-grants after a migration, leaving out the role creation and changing neither file. The database gate asks before either form runs, because each changes a live database, so an unattended run cannot do it. The plan path needs a reader service on every target, so set this up before the first plan.
 
 ### The reader, set up with the owner password
 
