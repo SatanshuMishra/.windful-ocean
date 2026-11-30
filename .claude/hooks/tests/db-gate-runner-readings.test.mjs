@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { review } from '../db-gate.mjs';
+
+const NOW = '2026-11-29T12:00:00.000Z';
+const DESTRUCTIVE_SQL_REFUSED = /destructive SQL refused in psql/;
+const HOSTED = 'postgresql://postgres@db.example.com:5432/postgres';
+const PACKAGE_RUNNERS = [
+  'npx', 'npx --yes', 'npx --foo', 'bunx', 'uvx', 'npm exec', 'bun x', 'pnpm dlx', 'yarn dlx', 'yarn exec', 'pnpm exec',
+  'pnpm exec --silent', 'uv run', 'uv run --no-project', 'poetry run', 'bundle exec', 'pipenv run', 'pdm run', 'hatch run', 'rye run',
+];
+
+function sandbox(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'db-gate-runner-readings-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'home');
+  const work = path.join(root, 'work');
+  fs.mkdirSync(home);
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, 'drop.sql'), 'DROP TABLE users;\n');
+  return { work, io: { readFile: (file) => fs.readFileSync(file, 'utf8'), home, env: {}, now: () => NOW } };
+}
+
+function bash(box, command) {
+  return review({ tool_name: 'Bash', tool_input: { command }, cwd: box.work }, box.io);
+}
+
+async function assertRefused(box, command) {
+  const result = await bash(box, command);
+  assert.equal(result?.decision, 'deny', `${command}: ${JSON.stringify(result)}`);
+  assert.match(result.reason, DESTRUCTIVE_SQL_REFUSED, command);
+}
+
+test('the -c of a command a package runner starts is the command\'s own option, never the runner\'s call', async (t) => {
+  const box = sandbox(t);
+  const ownOptions = [
+    "-c 'DROP TABLE users'",
+    "-v ON_ERROR_STOP=1 -c 'TRUNCATE users'",
+    "--call 'DROP TABLE users' -c 'DROP TABLE users'",
+    "-c 'DROP TABLE users' --call='DROP TABLE users'",
+  ];
+  for (const runner of PACKAGE_RUNNERS) {
+    for (const own of ownOptions) {
+      await assertRefused(box, `${runner} psql ${HOSTED} ${own}`);
+      await assertRefused(box, `${runner} -- psql ${HOSTED} ${own}`);
+    }
+  }
+});
+
+test('a call option written before the started command is still read as the runner\'s shell text', async (t) => {
+  const box = sandbox(t);
+  const calls = [
+    `npx -c 'psql ${HOSTED} -c "DROP TABLE users"'`,
+    `npx --call 'psql ${HOSTED} -c "DROP TABLE users"'`,
+    `npm exec --call='psql ${HOSTED} -c "DROP TABLE users"'`,
+    `npm exec --yes -c 'psql ${HOSTED} -c "DROP TABLE users"'`,
+    `npx --foo bar -c 'psql ${HOSTED} -c "DROP TABLE users"'`,
+  ];
+  for (const command of calls) await assertRefused(box, command);
+});

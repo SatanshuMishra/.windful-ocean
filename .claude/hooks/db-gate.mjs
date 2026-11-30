@@ -814,14 +814,10 @@ function stripWrappers(words, ledger) {
     } else if (name === 'find' && findExecRuns(rest).length > 0) {
       return { env, addsHiddenArguments, rest, runs: findExecRuns(rest), runsAddHiddenArguments: true, scripts: [] };
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
-      const call = findCallOption(rest.slice(1));
-      if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), PACKAGE_RUNNER_OPTIONS.get(name), ledger)), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], ...packageRunnerReadings(rest.slice(1), PACKAGE_RUNNER_OPTIONS.get(name), ledger) };
     } else if (TWO_WORD_WRAPPERS.has(name) && TWO_WORD_WRAPPERS.get(name).has(second)) {
-      const call = findCallOption(rest.slice(2));
-      if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
       const options = TWO_WORD_WRAPPER_OPTIONS.get(`${name} ${second}`) ?? NO_OPTION_GRAMMAR;
-      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(2), options, ledger)), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], ...packageRunnerReadings(rest.slice(2), options, ledger) };
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
       if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), DOTENV_OPTIONS, ledger)), scripts: [] };
@@ -843,11 +839,33 @@ function stripWrappers(words, ledger) {
   }
 }
 
-function findCallOption(words) {
-  const index = words.findIndex((word) => word.text === '-c' || word.text === '--call');
-  if (index !== -1 && words[index + 1] !== undefined) return words[index + 1].text;
-  const joined = words.find((word) => word.text.startsWith('--call='));
-  return joined === undefined ? null : joined.text.slice('--call='.length);
+function packageRunnerReadings(words, grammar, ledger) {
+  return {
+    runs: withoutRepeatedCommand(candidateRuns(words, grammar, ledger)),
+    scripts: callOptionsBeforeCommand(words, grammar),
+  };
+}
+
+function callOptionsBeforeCommand(words, grammar) {
+  const calls = [];
+  let maybeValue = false;
+  for (let index = 0; index < words.length; index += 1) {
+    const text = words[index].text;
+    if (text === '--' && !maybeValue) return calls;
+    if (text.startsWith('--call=')) {
+      calls.push(text.slice('--call='.length));
+      maybeValue = false;
+    } else if (text === '-c' || text === '--call') {
+      if (words[index + 1] !== undefined) calls.push(words[index + 1].text);
+      maybeValue = true;
+    } else if (text === '--' || !isOption(text)) {
+      if (!maybeValue) return calls;
+      maybeValue = false;
+    } else {
+      maybeValue = separateValueOf(text, grammar) !== 'none';
+    }
+  }
+  return calls;
 }
 
 function shellCommandOf(words) {
