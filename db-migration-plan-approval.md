@@ -1,7 +1,7 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: parked
-Updated: 2026-11-30T04:08:13.525Z
-Next ids: c1 D2 R5 S1
+Updated: 2026-11-30T05:18:48.992Z
+Next ids: c1 D2 R5 S2
 
 ## Goal
 
@@ -11,13 +11,13 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-The drive was stopped at the owner's request on 2026-11-30 in round 9 validate. Round 1's 14 blockers were fixed; rounds 2 to 9 looped on one defect family, the gate's reading of commands run through package runners and wrappers, plus two locked-test blockers (rows 5.3 and 5.6) the drive cannot repair.
+The drive is stopped in round 9 validate. The MSP worktree holds an uncommitted change under security review: the gate judges every reading of a wrapper or package runner call and drops none, the threat model logs the resulting extra prompts as risk 13, the run's do-not-flag file lists the two over-prompt kinds, and the 5.3 and 5.6 row tests gain the assertions they lacked; the full suite passes 907 of 907.
 
 ## Next step
 
-Owner decides how the gate treats a runner call it cannot read with certainty (recommended: ask, logged as an accepted risk in section 6 of the gate's threat model); then reduce the runner reading to that one rule, add the three missing assertions to the 5.3 and 5.6 row tests, and run pipeline drive start.
+When the security review of the uncommitted worktree diff returns clean, commit it in the MSP worktree with an explicit pathspec, then run pipeline drive start and pipeline drive wait in the background.
 
-Needs: R4.
+Needs: R4, S1.
 
 ## Decisions in force
 
@@ -30,6 +30,8 @@ Needs: R4.
 - R4 The drive cannot repair a locked test whose finding location starts with a criterion id, such as "5.3 (path:lines)": own_file_part in the pipeline's drive_steps.py keeps the id, so names_file never matches the path, and the two row tests for 5.3 and 5.6 stay open for that reason.
 
 ## Settled, do not reopen
+
+- S1 The gate never drops a reading of a wrapper or package runner call to spare a prompt: rounds 2 to 9 tried filters for that, and each filter either dropped a real database command or opened a neighbouring false prompt (owner's ruling 2026-11-29, threat model risk 13).
 
 ## Where the details live
 
