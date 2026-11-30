@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs';
 import { chmod, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PLAN_FORMAT, planSha256, summarizePlan, validatePlan } from '../../../lib/database/migration-plan.mjs';
+import { PLAN_FORMAT, planSha256, summarizePlan, validatePlan, verificationQuery } from '../../../lib/database/migration-plan.mjs';
 import { classifyStatements } from '../../../lib/database/sql-statements.mjs';
 import { createManagementApi, readManagementToken } from '../../../lib/database/supabase-api.mjs';
 import { serviceNames } from './reader-setup.mjs';
@@ -885,12 +885,8 @@ function writeQueries(target, plan, sources) {
   );
 }
 
-function verificationSql(verification) {
-  return `select row_to_json(verification) from (\n${verification.trim().replace(/[;\s]+$/, '')}\n) as verification`;
-}
-
 async function verifyTarget(target, verification, env) {
-  const result = await runReader(target.readerService, verificationSql(verification), env);
+  const result = await runReader(target.readerService, verificationQuery(verification), env);
   if (result.error) {
     throw new Refusal([`the verification query failed through ${target.readerService}: ${readerFailure(result)}`]);
   }

@@ -7,6 +7,8 @@ const ENVIRONMENTS = new Set(['development', 'staging', 'production']);
 const MINIMUM_REASON_WORDS = 20;
 const BACKUP_FRESHNESS_MS = 24 * 60 * 60 * 1000;
 const RUNS_ALONE_KINDS = new Set(['call', 'do']);
+const READER_SERVICE = /^[A-Za-z0-9_.-]+-reader$/;
+const READ_ONLY_CLASSES = new Set(['plain', 'opaque']);
 const UNSAFE_DISPLAY = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
 export function planSha256(bytes) {
@@ -104,6 +106,9 @@ function targetErrors(targets) {
     }
     if (seen.has(ref)) errors.push(`target ${ref} is listed twice`);
     seen.add(ref);
+    if (typeof target.readerService !== 'string' || !READER_SERVICE.test(target.readerService)) {
+      errors.push(`target ${ref} has no reader service ending in -reader and holding only letters, digits, dots, hyphens and underscores`);
+    }
     if (!ENVIRONMENTS.has(target.environment)) {
       errors.push(`target ${ref} has environment ${JSON.stringify(target.environment)}, not development, staging or production`);
     } else if (target.environment === 'development' && otherSeen) {
@@ -191,6 +196,25 @@ function measurementErrors(label, targets, file, index) {
     .filter((target) => asList(target?.pending).includes(file))
     .filter((target) => !validMeasurement(evidenceFor(target.measured, file, index)))
     .map((target) => `${label} has no measurement of rows lost and dependents on target ${target.ref}`);
+}
+
+export function verificationQuery(verification) {
+  return `select row_to_json(verification) from (\n${verification.trim().replace(/[;\s]+$/, '')}\n) as verification`;
+}
+
+async function verificationErrors(verification, classifyStatements) {
+  if (!nonEmptyText(verification)) return ['the plan has no verification query'];
+  const alone = await classifyStatements(verification);
+  if (alone.error) return [`the verification query cannot be parsed: ${alone.error.message}`];
+  const [statement, ...others] = alone.statements;
+  if (statement === undefined || others.length > 0 || statement.kind !== 'select' || !READ_ONLY_CLASSES.has(statement.class)) {
+    return ['the verification query must be exactly one SELECT that changes nothing'];
+  }
+  const wrapped = await classifyStatements(verificationQuery(verification));
+  if (wrapped.error || wrapped.statements.length !== 1) {
+    return ['the verification query does not stay one SELECT inside the query that runs it'];
+  }
+  return [];
 }
 
 function measuredDependents(targets, file, index) {
@@ -308,7 +332,7 @@ export async function validatePlan(plan, io) {
   }
   errors.push(...runsAloneErrors(evidence, classified));
   errors.push(...backupErrors(targets, destructiveFiles, nowMs));
-  if (!nonEmptyText(evidence.verification)) errors.push('the plan has no verification query');
+  errors.push(...(await verificationErrors(evidence.verification, classifyStatements)));
   return errors;
 }
 
@@ -343,6 +367,7 @@ function targetLines(targets) {
     `${index + 1}. ${targetTitle(target)}`,
     `   pending: ${asList(target.pending).join(', ') || 'none'}`,
     `   baseline: ${target.baseline ?? 'none'}`,
+    `   reader service: ${target.readerService ?? 'none'}`,
   ]);
 }
 
