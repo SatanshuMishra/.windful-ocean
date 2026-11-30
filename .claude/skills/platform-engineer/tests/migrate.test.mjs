@@ -497,6 +497,8 @@ test('migrate apply stops at the first failing database', async (t) => {
     const writes = writeRequests(run.applyRequests());
     assert.deepEqual(writes.map(refOf), [DEV_REF]);
     assert.deepEqual(run.box.psqlCalls().map((call) => call.service), [DEV_READER]);
+    const afterVerification = run.applyRequests().filter((request) => request.verificationsBefore > 0);
+    assert.deepEqual(afterVerification.filter((request) => refOf(request) === PROD_REF), []);
   });
 });
 

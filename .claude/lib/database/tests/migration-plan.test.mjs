@@ -259,6 +259,8 @@ test('plan summary names every database, file and destructive statement', () => 
   assert.ok(dev < prod && prod < prodEu);
   assert.equal(lines[dev + 1], `   pending: ${notes}, ${drop}, ${index}`);
   assert.equal(lines[dev + 2], '   baseline: none');
+  assert.equal(lines[prod + 1], `   pending: ${notes}, ${drop}, ${index}`);
+  assert.equal(lines[prod + 2], '   baseline: none');
   assert.equal(lines[prodEu + 1], `   pending: ${drop}, ${index}`);
   assert.equal(lines[prodEu + 2], '   baseline: 20261101000000');
 
@@ -278,7 +280,8 @@ test('plan summary names every database, file and destructive statement', () => 
   assert.ok(position(VERIFICATION) > thirdFile);
   const backups = position('Backups:');
   assert.ok(position(`- app-dev (ref devref000000000000001): point-in-time recovery off, latest completed backup ${FRESH_BACKUP}`) > backups);
-  position(`- app-prod-eu (ref prodref00000000000002): point-in-time recovery off, latest completed backup ${FRESH_BACKUP}`);
+  assert.ok(position(`- app-prod (ref prodref00000000000001): point-in-time recovery off, latest completed backup ${FRESH_BACKUP}`) > backups);
+  assert.ok(position(`- app-prod-eu (ref prodref00000000000002): point-in-time recovery off, latest completed backup ${FRESH_BACKUP}`) > backups);
 }));
 
 test('plan digest is the sha256 of the plan file bytes', () => withFolder(async (folder) => {
