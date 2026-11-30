@@ -11,6 +11,16 @@ const PROFILE_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const PROJECT_REF_PATTERN = /^[a-z]{20}$/;
 const LONGEST_RESPONSE_MESSAGE = 500;
 const SHORTEST_REDACTED_TOKEN_PART = 4;
+const ROW_VALUE_TAIL = /\s*(?:\b(?:DETAIL|HINT|CONTEXT|WHERE|QUERY|LOCATION|LINE \d+)\s*:|\bKey \(|\bFailing row contains)[\s\S]*$/;
+const QUOTED = /"(?:[^"]|"")*"/g;
+const NAMES_AN_OBJECT = /\b(?:relation|table|column|index|constraint|type|schema|function|procedure|view|sequence|role|database|extension|policy|trigger|operator|domain|collation|rule|tablespace|publication|subscription)\s*$/i;
+
+export function withheldRowValues(text) {
+  const firstLine = `${text}`.trim().split(/\r?\n/)[0];
+  return firstLine
+    .replace(ROW_VALUE_TAIL, '')
+    .replace(QUOTED, (quoted, offset, whole) => (NAMES_AN_OBJECT.test(whole.slice(0, offset)) ? quoted : '"[value withheld]"'));
+}
 
 function validProfile(profile) {
   if (typeof profile !== 'string' || !PROFILE_PATTERN.test(profile)) {
@@ -114,7 +124,7 @@ function responseMessage(text) {
   } catch {
     message = text;
   }
-  const trimmed = message.trim();
+  const trimmed = withheldRowValues(message).trim();
   if (trimmed === '') return 'no message';
   return trimmed.length > LONGEST_RESPONSE_MESSAGE ? `${trimmed.slice(0, LONGEST_RESPONSE_MESSAGE)}...` : trimmed;
 }

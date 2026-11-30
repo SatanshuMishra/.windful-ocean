@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLAN_FORMAT, planSha256, summarizePlan, validatePlan, verificationQuery } from '../../../lib/database/migration-plan.mjs';
 import { classifyStatements } from '../../../lib/database/sql-statements.mjs';
-import { createManagementApi, readManagementToken } from '../../../lib/database/supabase-api.mjs';
+import { createManagementApi, readManagementToken, withheldRowValues } from '../../../lib/database/supabase-api.mjs';
 import { serviceNames } from './reader-setup.mjs';
 
 const MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
@@ -191,7 +191,7 @@ function runReader(service, sql, env) {
 
 function readerFailure(result) {
   if (typeof result.error?.code === 'string') return `psql could not run (${result.error.code})`;
-  return firstLine(result.stderr, `psql exited with code ${result.error?.code ?? 'unknown'}`);
+  return withheldRowValues(firstLine(result.stderr, `psql exited with code ${result.error?.code ?? 'unknown'}`));
 }
 
 async function readerValue(service, sql, env, label, purpose) {
