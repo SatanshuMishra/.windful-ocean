@@ -171,7 +171,6 @@ const WORKSPACE_OPTIONS = new Set(['--filter', '-F', '--workspace', '-w']);
 const RECURSIVE_OPTIONS = new Set(['-r', '--recursive', '-ws', '--workspaces']);
 const RUN_VALUE_OPTIONS = new Set(['--script-shell', '--resume-from', '--shell', '--elide-lines', '--reporter']);
 const CD_OPTION = /^(-[LPe@]+|--)$/;
-const BARE_COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 const DB_SCRIPT_NAME = /migrat|db|prisma|drizzle|knex|sequelize|typeorm|alembic|supabase|seed|schema|sql/i;
 const RUNNER_VALUE_OPTIONS = new Set([
   '-p', '--package', '--with', '--with-requirements', '--python', '--from', '--env-file', '--project',
@@ -729,24 +728,10 @@ function candidateRuns(words, grammar, ledger) {
   return runs;
 }
 
-function isBareCommandName(text) {
-  return BARE_COMMAND_NAME.test(text);
-}
-
-function withoutRepeatedCommand(runs) {
-  const starts = new Set(runs.map((run) => run[0]));
-  return runs.filter((run) => {
-    const following = run[1]?.text === '--' ? run[2] : run[1];
-    const repeatsCommand = following !== undefined && starts.has(following) && isBareCommandName(following.text)
-      && commandName(run[0].text) === following.text.toLowerCase();
-    return !repeatsCommand;
-  });
-}
-
 function runnerRuns(words, runner, ledger) {
-  return withoutRepeatedCommand(candidateRuns(words, runner.options, ledger)
+  return candidateRuns(words, runner.options, ledger)
     .map((run) => run.slice(runner.leadingOperands))
-    .filter((run) => run.length > 0));
+    .filter((run) => run.length > 0);
 }
 
 function findExecRuns(words) {
@@ -812,7 +797,7 @@ function stripWrappers(words, ledger) {
     if (SHELL_KEYWORDS.has(first) || name === 'nohup') {
       rest = rest.slice(1);
     } else if (name === 'time') {
-      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), TIME_OPTIONS, ledger)), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_OPTIONS, ledger), scripts: [] };
     } else if (name === 'env') {
       const parsed = envOptions(rest.slice(1));
       if (parsed.splitString !== null) {
@@ -845,10 +830,10 @@ function stripWrappers(words, ledger) {
       return { env, addsHiddenArguments, rest: [], ...packageRunnerReadings(rest.slice(2), options, ledger) };
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
-      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), DOTENV_OPTIONS, ledger)), scripts: [] };
+      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), DOTENV_OPTIONS, ledger), scripts: [] };
       rest = rest.slice(dashes + 1);
     } else if (name === 'env-cmd') {
-      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), ENV_CMD_OPTIONS, ledger)), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), ENV_CMD_OPTIONS, ledger), scripts: [] };
     } else if (name === 'cross-env' || name === 'cross-env-shell') {
       rest = rest.slice(1);
     } else if (PYTHON.test(name) && second === '-m' && rest.length > 2) {
@@ -865,12 +850,9 @@ function stripWrappers(words, ledger) {
 }
 
 function packageRunnerReadings(words, grammar, ledger) {
-  const calls = callOptionsBeforeCommand(words, grammar);
-  const callTextWords = new Set(calls.map((call) => call.word).filter((word) => word !== null));
-  const isLoneCallText = (run) => run.length === 1 && callTextWords.has(run[0]);
   return {
-    runs: withoutRepeatedCommand(candidateRuns(words, grammar, ledger)).filter((run) => !isLoneCallText(run)),
-    scripts: calls.map((call) => call.text),
+    runs: candidateRuns(words, grammar, ledger),
+    scripts: callOptionsBeforeCommand(words, grammar),
   };
 }
 
@@ -881,11 +863,11 @@ function callOptionsBeforeCommand(words, grammar) {
     const text = words[index].text;
     if (text === '--' && !maybeValue) return calls;
     if (text.startsWith('--call=')) {
-      calls.push({ text: text.slice('--call='.length), word: null });
+      calls.push(text.slice('--call='.length));
       maybeValue = false;
     } else if (text === '-c' || text === '--call') {
       const value = words[index + 1];
-      if (value !== undefined) calls.push({ text: value.text, word: value });
+      if (value !== undefined) calls.push(value.text);
       maybeValue = true;
     } else if (text === '--' || !isOption(text)) {
       if (!maybeValue) return calls;
@@ -1550,8 +1532,7 @@ function walkCommand(text, context, visitor) {
   const allWords = [...context.allWords, ...ownWords];
   const opening = visitor.open(allWords);
   if (opening.stop !== null) return [opening.stop];
-  let cwd = context.cwd;
-  const visitWords = (segment, words, inner, outer) => {
+  const visitWords = (segment, words, inner, outer, mover) => {
     ledger.examine(words.length);
     const readingKey = JSON.stringify([
       raw.indexOf(segment), words, inner.addsHiddenArguments === true, inner.cwd ?? null, outer.env, outer.envWords,
@@ -1567,14 +1548,14 @@ function walkCommand(text, context, visitor) {
     ];
     const env = { ...outer.env, ...stripped.env };
     const runInner = { ...inner, addsHiddenArguments: hidden || stripped.runsAddHiddenArguments === true };
-    const runResults = (stripped.runs ?? []).flatMap((run) => visitWords(segment, run, runInner, { env, envWords }));
+    const runResults = (stripped.runs ?? []).flatMap((run) => visitWords(segment, run, runInner, { env, envWords }, mover.throughRun));
     const scriptResults = (stripped.scripts ?? []).flatMap((script) => walkCommand(script, nested, visitor));
     const delegated = [...runResults, ...scriptResults];
     if (stripped.rest.length === 0) return delegated;
     const head = commandName(stripped.rest[0].text);
     if (head === 'cd' || head === 'pushd') {
       const target = stripped.rest.slice(1).find((word) => !CD_OPTION.test(word.text));
-      cwd = target === undefined || target.expands || target.text === '-' ? null : resolveFile(target.text, inner);
+      mover.moveTo(target === undefined || target.expands || target.text === '-' ? null : resolveFile(target.text, inner));
       return delegated;
     }
     const prepared = {
@@ -1587,8 +1568,31 @@ function walkCommand(text, context, visitor) {
     };
     return [...delegated, ...visitor.segment(prepared, inner)];
   };
-  const results = raw.flatMap((segment) => visitWords(segment, segment.words, { ...context, allWords, cwd, ledger }, { env: {}, envWords: [] }));
+  let possibleFolders = [context.cwd];
+  const results = raw.flatMap((segment) => {
+    const visits = possibleFolders.map((cwd) => {
+      const moves = folderMoves(cwd);
+      const judged = visitWords(segment, segment.words, { ...context, allWords, cwd, ledger }, { env: {}, envWords: [] }, moves.shell);
+      return { judged, folders: moves.folders() };
+    });
+    possibleFolders = [...new Set(visits.flatMap((visit) => visit.folders))];
+    return visits.flatMap((visit) => visit.judged);
+  });
   return [...opening.extra, ...results];
+}
+
+function folderMoves(from) {
+  let shellFolder = from;
+  let runFolders = [];
+  const throughRun = Object.freeze({
+    moveTo: (folder) => { runFolders = [...runFolders, folder]; },
+    get throughRun() { return throughRun; },
+  });
+  const shell = Object.freeze({
+    moveTo: (folder) => { shellFolder = folder; },
+    throughRun,
+  });
+  return Object.freeze({ shell, folders: () => [shellFolder, ...runFolders] });
 }
 
 const JUDGE_VISITOR = Object.freeze({

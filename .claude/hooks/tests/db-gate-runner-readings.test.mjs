@@ -110,14 +110,43 @@ test('a value a runner always reads as an option value is never judged as the co
   }
 });
 
-test('a call option\'s shell text is never judged as the command it names a path to', async (t) => {
+test('a reading the gate cannot rule out is judged, so a runner spelling it cannot read with certainty asks', async (t) => {
   const box = sandbox(t);
-  const calls = [
-    "npm exec -c 'ls ./node_modules/.bin/psql'", "npx -c 'cd apps/supabase'", "npx -c 'eslint src/db/supabase'",
-    "npx --yes -c 'ls supabase/functions/supabase'", "pnpm exec -c 'ls bin/pg_dump'", "npm exec --yes -c 'ls bin/pg_restore'",
-    "pnpm dlx -c 'ls apps/railway'", "npx --call 'ls bin/psql'", "npx -y --call 'ls tools/railway'", "pnpm exec --silent -c 'ls bin/psql'",
+  const unsure = [
+    "npm exec -c 'ls ./node_modules/.bin/psql'", "npx -c 'cd apps/supabase'", "npx --yes -c 'ls supabase/functions/supabase'",
+    "pnpm exec -c 'ls bin/pg_dump'", "npm exec --yes -c 'ls bin/pg_restore'", "pnpm dlx -c 'ls apps/railway'",
+    "npx --call 'ls bin/psql'", "npx -y --call 'ls tools/railway'", "npm exec -c 'ls apps/supabase' -w web",
+    'npm exec -p supabase supabase status',
   ];
-  for (const command of calls) assert.equal(await bash(box, command), null, command);
+  for (const command of unsure) assert.equal((await bash(box, command))?.decision, 'ask', command);
+  for (const command of ["npx -c 'supabase status'", 'npx -p supabase supabase status', "npx -p supabase -c 'supabase status'"]) {
+    assert.equal(await bash(box, command), null, command);
+  }
+});
+
+test('a folder change that only a possible reading makes never hides the package scripts of the folder the shell is in', async (t) => {
+  const box = sandbox(t);
+  const dropScript = `psql '${HOSTED}' -c 'DROP TABLE users'`;
+  fs.writeFileSync(path.join(box.work, 'package.json'), JSON.stringify({ scripts: { setup: dropScript } }));
+  fs.mkdirSync(path.join(box.work, 'elsewhere'));
+  fs.writeFileSync(path.join(box.work, 'elsewhere', 'package.json'), JSON.stringify({ scripts: { setup: 'echo ready' } }));
+  const commands = [
+    'npx -c cd; npm run setup', 'npx -c cd && npm run setup', 'npm exec -c cd; npm run setup', 'pnpm exec -c pushd; npm run setup',
+    'npx --call cd; npm run setup', 'npx -c cd elsewhere; npm run setup', 'time --foo cd cd; npm run setup',
+    'npx -c cd; npx -c "npm run setup"', 'yarn exec -c cd; npm run setup', 'uv run -c cd; npm run setup',
+  ];
+  for (const command of commands) await assertRefused(box, command);
+});
+
+test('a folder change a possible reading makes still judges the scripts of the folder it moves to', async (t) => {
+  const box = sandbox(t);
+  fs.writeFileSync(path.join(box.work, 'package.json'), JSON.stringify({ scripts: { setup: 'echo ready' } }));
+  fs.mkdirSync(path.join(box.work, 'elsewhere'));
+  const dropScript = `psql '${HOSTED}' -c 'DROP TABLE users'`;
+  fs.writeFileSync(path.join(box.work, 'elsewhere', 'package.json'), JSON.stringify({ scripts: { setup: dropScript } }));
+  await assertRefused(box, 'time cd elsewhere; npm run setup');
+  await assertRefused(box, 'cd elsewhere && npm run setup');
+  assert.equal(await bash(box, 'npm run setup'), null);
 });
 
 test('a boolean runner flag still lets its true or false value pass to the started command', async (t) => {

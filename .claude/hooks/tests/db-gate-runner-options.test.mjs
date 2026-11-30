@@ -126,7 +126,6 @@ test('a package or option value that names the command it installs leaves a read
     'npx --package supabase supabase migration list',
     'npx -y -p supabase supabase status',
     'npx --yes --package supabase supabase status',
-    'npm exec -p supabase supabase status',
     'npm exec --package supabase -- supabase status',
     'pnpm dlx --package supabase supabase status',
     'yarn dlx -p supabase supabase status',
