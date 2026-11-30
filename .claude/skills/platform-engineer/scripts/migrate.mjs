@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { chmod, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -23,6 +24,8 @@ const HISTORY_SETUP = Object.freeze([
   `create table if not exists ${HISTORY_RELATION} (version text primary key, statements text[], name text);`,
 ]);
 const INSTALLED_COMMAND = 'node ~/.claude/skills/platform-engineer/scripts/migrate.mjs';
+const SEAL_ALGORITHM = 'hmac-sha256';
+const SEAL_DIGEST = /^[0-9a-f]{64}$/;
 const PLAIN_SHELL_WORD = /^[A-Za-z0-9_./@%+=:,-]+$/;
 const PLAN_FLAGS = Object.freeze({ allowed: new Set(['--migrations', '--evidence', '--out', '--profile']), required: ['--migrations', '--evidence', '--out'] });
 const APPLY_FLAGS = Object.freeze({ allowed: new Set(['--plan', '--sha256', '--profile']), required: ['--plan', '--sha256'] });
@@ -723,6 +726,26 @@ async function planTargets(declaredTargets, context) {
   return targets;
 }
 
+function sealOf(unsealed, token) {
+  return createHmac('sha256', token).update(`${PLAN_FORMAT} seal\n${JSON.stringify(unsealed)}`).digest('hex');
+}
+
+function sealed(plan, token) {
+  return { ...plan, seal: { algorithm: SEAL_ALGORITHM, value: sealOf(plan, token) } };
+}
+
+function checkSeal(plan, token, planPath) {
+  const { seal, ...unsealed } = plan;
+  const recorded = seal?.algorithm === SEAL_ALGORITHM && typeof seal.value === 'string' && SEAL_DIGEST.test(seal.value) ? seal.value : null;
+  const expected = sealOf(unsealed, token);
+  if (recorded === null || !timingSafeEqual(Buffer.from(recorded, 'hex'), Buffer.from(expected, 'hex'))) {
+    throw new Refusal([
+      `the plan file ${planPath} carries no seal migrate.mjs plan made with this token profile, so its measured rows lost and dependents cannot be trusted; run migrate.mjs plan again and apply the command it prints`,
+      'Nothing was applied to any target.',
+    ]);
+  }
+}
+
 function profileWords(profile) {
   return profile === undefined ? '' : ` --profile ${shellWord(profile)}`;
 }
@@ -758,7 +781,7 @@ async function runPlan(flags, io, report) {
     };
     const errors = await validatePlan(plan, fileIo(io));
     if (errors.length > 0) throw new Refusal([...errors, 'The plan is not valid, so no plan was written.']);
-    const bytes = `${JSON.stringify(plan, null, 2)}\n`;
+    const bytes = `${JSON.stringify(sealed(plan, token), null, 2)}\n`;
     await writePlanFile(outPath, bytes);
     const digest = planSha256(bytes);
     secretReport.out(`Plan written to ${outPath}`);
@@ -945,6 +968,7 @@ async function runApply(flags, io, report) {
   const { api, token } = await managementApi(io, flags.get('--profile'));
   const secretReport = report.withSecret(token);
   return guarded(secretReport, async () => {
+    checkSeal(plan, token, planPath);
     await recheckTargets(plan, api, io);
     for (const [index, target] of plan.targets.entries()) {
       try {
