@@ -163,3 +163,50 @@ test('a value option read as certain still lets the gate see the token read it c
     assert.match(result.reason, TRANSCRIPT, read);
   }
 });
+
+const RESET_LINKED = 'supabase db reset --linked';
+const PROJECT_DELETE = 'supabase projects delete abcdefghijklmnopqrst';
+
+test('npm exec and npx flags whose real grammar differs from npx -p never hide a remote reset, a project delete or the token read', async (t) => {
+  const box = sandbox(t);
+  const refusedOutright = [
+    'npm exec -p supabase -- db reset --linked',
+    'npm exec -p supabase -- projects delete abcdefghijklmnopqrst',
+    'npm exec --parseable supabase -- db reset --linked',
+    `time -o f ${RESET_LINKED}`,
+    `timeout -s KILL 5 ${RESET_LINKED}`,
+  ];
+  const tokenReads = [`npx -p x security ${TOKEN_READ}`, `sudo -E -u root security ${TOKEN_READ}`, `ionice -tc 3 security ${TOKEN_READ}`];
+  for (const literal of ['true', 'false']) {
+    refusedOutright.push(
+      `npx --no ${literal} ${RESET_LINKED}`,
+      `npx --no ${literal} -- ${RESET_LINKED}`,
+      `npx --no ${literal} ${PROJECT_DELETE}`,
+      `npm exec -y ${literal} -- ${RESET_LINKED}`,
+      `npm exec --yes ${literal} -- ${RESET_LINKED}`,
+      `npm exec --no ${literal} -- ${RESET_LINKED}`,
+    );
+    tokenReads.push(`npm exec --yes ${literal} -- security ${TOKEN_READ}`);
+  }
+  for (const command of refusedOutright) {
+    const result = await bash(box, command);
+    assert.equal(result?.decision, 'deny', `${command}: ${JSON.stringify(result)}`);
+    assert.match(result.reason, SUPABASE_REFUSED, command);
+  }
+  const pushCommand = 'npm exec -p supabase db push -- --linked';
+  const push = await bash(box, pushCommand);
+  assert.equal(push?.decision, 'deny', `${pushCommand}: ${JSON.stringify(push)}`);
+  assert.match(push.reason, /db push against a remote project is refused/, pushCommand);
+  for (const command of tokenReads) {
+    const result = await bash(box, command);
+    assert.equal(result?.decision, 'deny', `${command}: ${JSON.stringify(result)}`);
+    assert.match(result.reason, TRANSCRIPT, command);
+  }
+});
+
+test('a long chain of sudo user options ending in the token read is still refused', async (t) => {
+  const box = sandbox(t);
+  const command = `${'sudo -u root '.repeat(5000)}security ${TOKEN_READ}`;
+  const result = await bash(box, command);
+  assert.equal(result?.decision, 'deny', JSON.stringify(result));
+});

@@ -188,7 +188,7 @@ const TIME_OPTIONS = optionGrammar({
   valuelessLong: ['--portability', '--verbose', '--quiet', '--append', '--help', '--version'],
   values: ['-o', '-f', '--output', '--format'],
 });
-const NPM_EXEC_OPTIONS = optionGrammar({ valuelessLetters: ['y'], valuelessLong: ['--yes', '--no'], values: ['-p', '--package'] });
+const NPM_EXEC_OPTIONS = NO_OPTION_GRAMMAR;
 const BUN_X_OPTIONS = optionGrammar({ values: ['-p', '--package'] });
 const UV_WITH_VALUES = ['--from', '--with', '--with-editable', '--with-requirements', '-p', '--python'];
 const PACKAGE_RUNNER_OPTIONS = new Map([
@@ -699,11 +699,7 @@ function candidateRuns(words, grammar, ledger) {
       continue;
     }
     if (isOption(text)) {
-      const value = separateValueOf(text, grammar);
-      const next = words[index + 1];
-      const skipsValue = value === 'certain' && !maybeValue && next !== undefined && !isOption(next.text);
-      if (skipsValue) index += 1;
-      maybeValue = !skipsValue && value !== 'none';
+      maybeValue = separateValueOf(text, grammar) !== 'none';
       continue;
     }
     ledger.examine(words.length - index);
@@ -714,10 +710,18 @@ function candidateRuns(words, grammar, ledger) {
   return runs;
 }
 
+function withoutRepeatedCommand(runs) {
+  const starts = new Set(runs.map((run) => run[0]));
+  return runs.filter((run) => {
+    const following = run[1]?.text === '--' ? run[2] : run[1];
+    return following === undefined || !starts.has(following) || commandName(run[0].text) !== commandName(following.text);
+  });
+}
+
 function runnerRuns(words, runner, ledger) {
-  return candidateRuns(words, runner.options, ledger)
+  return withoutRepeatedCommand(candidateRuns(words, runner.options, ledger)
     .map((run) => run.slice(runner.leadingOperands))
-    .filter((run) => run.length > 0);
+    .filter((run) => run.length > 0));
 }
 
 function findExecRuns(words) {
@@ -783,7 +787,7 @@ function stripWrappers(words, ledger) {
     if (SHELL_KEYWORDS.has(first) || name === 'nohup') {
       rest = rest.slice(1);
     } else if (name === 'time') {
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_OPTIONS, ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), TIME_OPTIONS, ledger)), scripts: [] };
     } else if (name === 'env') {
       const parsed = envOptions(rest.slice(1));
       if (parsed.splitString !== null) {
@@ -812,18 +816,18 @@ function stripWrappers(words, ledger) {
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
       const call = findCallOption(rest.slice(1));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), PACKAGE_RUNNER_OPTIONS.get(name), ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), PACKAGE_RUNNER_OPTIONS.get(name), ledger)), scripts: [] };
     } else if (TWO_WORD_WRAPPERS.has(name) && TWO_WORD_WRAPPERS.get(name).has(second)) {
       const call = findCallOption(rest.slice(2));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
       const options = TWO_WORD_WRAPPER_OPTIONS.get(`${name} ${second}`) ?? NO_OPTION_GRAMMAR;
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(2), options, ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(2), options, ledger)), scripts: [] };
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
-      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), DOTENV_OPTIONS, ledger), scripts: [] };
+      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), DOTENV_OPTIONS, ledger)), scripts: [] };
       rest = rest.slice(dashes + 1);
     } else if (name === 'env-cmd') {
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), ENV_CMD_OPTIONS, ledger), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: withoutRepeatedCommand(candidateRuns(rest.slice(1), ENV_CMD_OPTIONS, ledger)), scripts: [] };
     } else if (name === 'cross-env' || name === 'cross-env-shell') {
       rest = rest.slice(1);
     } else if (PYTHON.test(name) && second === '-m' && rest.length > 2) {
