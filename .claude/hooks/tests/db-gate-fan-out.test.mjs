@@ -64,3 +64,27 @@ test('a chain of runners whose readings multiply but run nothing guarded is judg
     assert.equal(run.stdout, '', `${label}: ${run.stdout}`);
   }
 });
+
+const LONG_LINKS = 1300;
+const LONG_CHAIN_TIME_LIMIT_MS = 10000;
+const LONG_CHAIN_LINKS = [
+  'nice -5 ', 'nice -n ', 'ionice -c ', 'stdbuf -o ', 'sudo -u ', 'timeout -k ', 'xargs -I ', 'parallel -j ', 'watch -n ',
+  'time -o ', 'npx -p ', 'bunx -p ', 'uvx --from ', 'pnpm exec -x ', 'uv run --with ', 'env-cmd -f ', 'dotenv -e ',
+  'npx -p npx -p ', 'nice -n nice -n ',
+];
+
+test('a chain of runners thousands of links long gets a decision that denies the token read within the time limit', async (t) => {
+  const box = sandbox(t);
+  for (const link of LONG_CHAIN_LINKS) {
+    const label = `${link.trim()} x${LONG_LINKS}`;
+    const payload = JSON.stringify({ tool_name: 'Bash', tool_input: { command: `${link.repeat(LONG_LINKS)}true${TOKEN_READ}` }, cwd: box.work });
+    const run = spawnSync(process.execPath, [HOOK], {
+      input: payload,
+      env: { PATH: process.env.PATH, HOME: box.home },
+      encoding: 'utf8',
+      timeout: LONG_CHAIN_TIME_LIMIT_MS,
+    });
+    const decision = decisionOf(run, label);
+    assert.equal(decision.permissionDecision, 'deny', `${label}: ${decision.permissionDecisionReason}`);
+  }
+});

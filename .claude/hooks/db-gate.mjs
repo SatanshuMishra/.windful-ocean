@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const RULE = '~/.claude/rules/common/database-access.md';
 const MAX_SCRIPT_DEPTH = 3;
 const MAX_READINGS = 10000;
+const MAX_EXAMINED_WORDS = 1000000;
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/;
 const PG_VARIABLE = /^PG[A-Z_]+=/;
 const CREDENTIAL_VARIABLE = /^(PGPASSFILE|PGSERVICEFILE|PGSYSCONFDIR)=/;
@@ -315,7 +316,13 @@ class GateFault extends Error {}
 
 class ReadingLedger {
   #readings = 0;
+  #examinedWords = 0;
   #walks = new Set();
+
+  examine(wordCount) {
+    this.#examinedWords += wordCount;
+    if (this.#examinedWords > MAX_EXAMINED_WORDS) throw new GateFault('the command has more possible readings than the gate can judge');
+  }
 
   admitWalk(key) {
     return this.admit(this.#walks, key);
@@ -620,11 +627,12 @@ function mayTakeSeparateValue(option, valuelessFlags) {
   return valueAt === letters.length - 1;
 }
 
-function candidateRuns(words, valuelessFlags) {
+function candidateRuns(words, valuelessFlags, ledger) {
   const runs = [];
   let maybeValue = false;
   for (let index = 0; index < words.length; index += 1) {
     const text = words[index].text;
+    if (text === '--') ledger.examine(words.length - index - 1);
     if (text === '--' && !maybeValue) return [...runs, words.slice(index + 1)];
     if (text === '--') {
       runs.push(words.slice(index + 1));
@@ -635,6 +643,7 @@ function candidateRuns(words, valuelessFlags) {
       maybeValue = mayTakeSeparateValue(text, valuelessFlags);
       continue;
     }
+    ledger.examine(words.length - index);
     runs.push(words.slice(index));
     if (!maybeValue) return runs;
     maybeValue = false;
@@ -642,8 +651,8 @@ function candidateRuns(words, valuelessFlags) {
   return runs;
 }
 
-function runnerRuns(words, runner) {
-  return candidateRuns(words, runner.valuelessFlags)
+function runnerRuns(words, runner, ledger) {
+  return candidateRuns(words, runner.valuelessFlags, ledger)
     .map((run) => run.slice(runner.leadingOperands))
     .filter((run) => run.length > 0);
 }
@@ -693,7 +702,7 @@ function envLongName(written) {
   return [...ENV_VALUE_LONG].find((name) => name.startsWith(written)) ?? written;
 }
 
-function stripWrappers(words) {
+function stripWrappers(words, ledger) {
   let env = {};
   let rest = words;
   let addsHiddenArguments = false;
@@ -711,7 +720,7 @@ function stripWrappers(words) {
     if (SHELL_KEYWORDS.has(first) || name === 'nohup') {
       rest = rest.slice(1);
     } else if (name === 'time') {
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_VALUELESS_FLAGS), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), TIME_VALUELESS_FLAGS, ledger), scripts: [] };
     } else if (name === 'env') {
       const parsed = envOptions(rest.slice(1));
       if (parsed.splitString !== null) {
@@ -730,7 +739,7 @@ function stripWrappers(words) {
       rest = skipOptions(rest.slice(1), EXEC_VALUE_OPTIONS);
     } else if (COMMAND_RUNNERS.has(name)) {
       const runner = COMMAND_RUNNERS.get(name);
-      const runs = runnerRuns(rest.slice(1), runner);
+      const runs = runnerRuns(rest.slice(1), runner, ledger);
       const hidden = addsHiddenArguments || runner.suppliesArguments;
       return runner.runsShellText
         ? { env, addsHiddenArguments: hidden, rest: [], runs: [], scripts: runs.map((run) => run.map((word) => word.text).join(' ')) }
@@ -740,17 +749,17 @@ function stripWrappers(words) {
     } else if (name === 'npx' || name === 'bunx' || name === 'uvx') {
       const call = findCallOption(rest.slice(1));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS, ledger), scripts: [] };
     } else if (TWO_WORD_WRAPPERS.has(name) && TWO_WORD_WRAPPERS.get(name).has(second)) {
       const call = findCallOption(rest.slice(2));
       if (call !== null) return { env, addsHiddenArguments, rest: [], shellCommand: call };
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(2), NO_VALUELESS_FLAGS), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(2), NO_VALUELESS_FLAGS, ledger), scripts: [] };
     } else if (name === 'dotenv' || name === 'dotenv-cli') {
       const dashes = rest.findIndex((word) => word.text === '--');
-      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS), scripts: [] };
+      if (dashes === -1) return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS, ledger), scripts: [] };
       rest = rest.slice(dashes + 1);
     } else if (name === 'env-cmd') {
-      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS), scripts: [] };
+      return { env, addsHiddenArguments, rest: [], runs: candidateRuns(rest.slice(1), NO_VALUELESS_FLAGS, ledger), scripts: [] };
     } else if (name === 'cross-env' || name === 'cross-env-shell') {
       rest = rest.slice(1);
     } else if (PYTHON.test(name) && second === '-m' && rest.length > 2) {
@@ -1412,6 +1421,7 @@ function credentialWord(texts) {
 function walkCommand(text, context, visitor) {
   if (context.depth > MAX_SCRIPT_DEPTH + 8) throw new GateFault('command nested too deeply');
   const ledger = context.ledger ?? new ReadingLedger();
+  ledger.examine(context.allWords.length + 1);
   const walkKey = JSON.stringify([
     text, context.addsHiddenArguments === true, context.cwd ?? null, context.depth, [...new Set(context.allWords)].sort(),
   ]);
@@ -1427,11 +1437,12 @@ function walkCommand(text, context, visitor) {
   if (opening.stop !== null) return [opening.stop];
   let cwd = context.cwd;
   const visitWords = (segment, words, inner, outer) => {
+    ledger.examine(words.length);
     const readingKey = JSON.stringify([
       raw.indexOf(segment), words, inner.addsHiddenArguments === true, inner.cwd ?? null, outer.env, outer.envWords,
     ]);
     if (!ledger.admit(runReadings, readingKey)) return [];
-    const stripped = stripWrappers(words);
+    const stripped = stripWrappers(words, ledger);
     const hidden = inner.addsHiddenArguments === true || stripped.addsHiddenArguments;
     const nested = { ...inner, depth: inner.depth + 1, addsHiddenArguments: hidden };
     if (stripped.shellCommand !== undefined) return walkCommand(stripped.shellCommand, nested, visitor);
