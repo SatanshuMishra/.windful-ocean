@@ -865,9 +865,12 @@ function stripWrappers(words, ledger) {
 }
 
 function packageRunnerReadings(words, grammar, ledger) {
+  const calls = callOptionsBeforeCommand(words, grammar);
+  const callTextWords = new Set(calls.map((call) => call.word).filter((word) => word !== null));
+  const isLoneCallText = (run) => run.length === 1 && callTextWords.has(run[0]);
   return {
-    runs: withoutRepeatedCommand(candidateRuns(words, grammar, ledger)),
-    scripts: callOptionsBeforeCommand(words, grammar),
+    runs: withoutRepeatedCommand(candidateRuns(words, grammar, ledger)).filter((run) => !isLoneCallText(run)),
+    scripts: calls.map((call) => call.text),
   };
 }
 
@@ -878,10 +881,11 @@ function callOptionsBeforeCommand(words, grammar) {
     const text = words[index].text;
     if (text === '--' && !maybeValue) return calls;
     if (text.startsWith('--call=')) {
-      calls.push(text.slice('--call='.length));
+      calls.push({ text: text.slice('--call='.length), word: null });
       maybeValue = false;
     } else if (text === '-c' || text === '--call') {
-      if (words[index + 1] !== undefined) calls.push(words[index + 1].text);
+      const value = words[index + 1];
+      if (value !== undefined) calls.push({ text: value.text, word: value });
       maybeValue = true;
     } else if (text === '--' || !isOption(text)) {
       if (!maybeValue) return calls;

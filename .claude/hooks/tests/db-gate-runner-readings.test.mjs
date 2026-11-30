@@ -110,6 +110,16 @@ test('a value a runner always reads as an option value is never judged as the co
   }
 });
 
+test('a call option\'s shell text is never judged as the command it names a path to', async (t) => {
+  const box = sandbox(t);
+  const calls = [
+    "npm exec -c 'ls ./node_modules/.bin/psql'", "npx -c 'cd apps/supabase'", "npx -c 'eslint src/db/supabase'",
+    "npx --yes -c 'ls supabase/functions/supabase'", "pnpm exec -c 'ls bin/pg_dump'", "npm exec --yes -c 'ls bin/pg_restore'",
+    "pnpm dlx -c 'ls apps/railway'", "npx --call 'ls bin/psql'", "npx -y --call 'ls tools/railway'", "pnpm exec --silent -c 'ls bin/psql'",
+  ];
+  for (const command of calls) assert.equal(await bash(box, command), null, command);
+});
+
 test('a boolean runner flag still lets its true or false value pass to the started command', async (t) => {
   const box = sandbox(t);
   for (const flags of ['npx --yes true', 'npx -y false', 'npm exec --yes true']) {
