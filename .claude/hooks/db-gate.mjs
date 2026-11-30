@@ -104,7 +104,7 @@ const PG_DUMP_LONG_VALUE_OPTIONS = new Set([
   'exclude-table-and-children', 'exclude-table-data-and-children',
 ]);
 
-const SUPABASE_GUARDED_FLAGS = ['--linked', '--db-url', '--project-ref'];
+const SUPABASE_GUARDED_FLAGS = ['--linked', '--db-url', '--project-ref', '--remote'];
 const SUPABASE_LOCAL_SINGLE = new Set(['start', 'stop', 'status', 'init', 'help', 'completion']);
 const SUPABASE_LOCAL_PAIRS = new Set([
   'test db', 'migration new', 'functions new', 'functions serve', 'db reset', 'db diff',
@@ -1525,6 +1525,7 @@ function supabaseCall(segment) {
     if (text === '--db-url') return [texts[index + 1] ?? ''];
     return text.startsWith('--db-url=') ? [text.slice('--db-url='.length)] : [];
   });
+  const remoteValues = texts.filter((text) => text.startsWith('--remote=')).map((text) => text.slice('--remote='.length));
   const has = (flag) => texts.some((text) => text === flag || text.startsWith(`${flag}=`));
   const takesValue = (text) => text.startsWith('-') && !text.includes('=');
   const words = texts.flatMap((text, index) => (text.startsWith('-') ? [] : [{
@@ -1533,10 +1534,12 @@ function supabaseCall(segment) {
   }]));
   return {
     pairs: new Set(subcommandPairs(words)),
-    linked: has('--linked'),
+    linked: has('--linked') || has('--project-ref') || texts.includes('--remote')
+      || remoteValues.some((value) => !urisAllLoopback([value])),
     local: has('--local'),
     remoteDbUrl: dbUrls.some((url) => !urisAllLoopback([url])),
-    loopbackDbUrl: dbUrls.length > 0 && dbUrls.every((url) => urisAllLoopback([url])),
+    loopbackDbUrl: [...dbUrls, ...remoteValues].length > 0
+      && [...dbUrls, ...remoteValues].every((url) => urisAllLoopback([url])),
   };
 }
 

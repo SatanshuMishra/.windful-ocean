@@ -203,3 +203,18 @@ test('a supabase flag between the subcommand words never splits the refused pair
   assert.doesNotMatch((await bash(box, 'supabase db dump --schema x push'))?.reason ?? '', planPath, 'dump is not a push');
   assertDecision(await bash(box, 'supabase db push --local'), 'ask', null, 'local push keeps its decision');
 });
+
+test('supabase --remote targets the linked hosted project', async (t) => {
+  const box = sandbox(t);
+  const outright = /refused outright/;
+  const planPath = /migrate\.mjs plan/;
+  assertDecision(await bash(box, 'supabase db reset --remote'), 'deny', outright, 'reset --remote');
+  assertDecision(await bash(box, 'supabase db reset --remote --yes'), 'deny', outright, 'reset --remote --yes');
+  assertDecision(await bash(box, 'supabase db reset --remote=abcdefghijklmnopqrst'), 'deny', outright, 'reset --remote=ref');
+  assertDecision(await bash(box, 'supabase db reset --remote=postgres://u@db.example.com/postgres'), 'deny', outright, 'reset --remote=url');
+  assertDecision(await bash(box, 'supabase db reset --project-ref abcdefghijklmnopqrst'), 'deny', outright, 'reset --project-ref');
+  assertDecision(await bash(box, 'supabase migration up --remote'), 'deny', planPath, 'migration up --remote');
+  assertDecision(await bash(box, 'supabase migration up --remote=feature-branch'), 'deny', planPath, 'migration up --remote=branch');
+  assertDecision(await bash(box, 'supabase db diff --remote'), 'ask', null, 'remote diff asks');
+  assert.equal(await bash(box, 'supabase db reset'), null, 'local reset keeps its decision');
+});
