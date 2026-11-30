@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const RULE = '~/.claude/rules/common/database-access.md';
 const MAX_SCRIPT_DEPTH = 3;
+const MAX_READINGS = 10000;
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/;
 const PG_VARIABLE = /^PG[A-Z_]+=/;
 const CREDENTIAL_VARIABLE = /^(PGPASSFILE|PGSERVICEFILE|PGSYSCONFDIR)=/;
@@ -311,6 +312,23 @@ function fault(cause) {
 }
 
 class GateFault extends Error {}
+
+class ReadingLedger {
+  #readings = 0;
+  #walks = new Set();
+
+  admitWalk(key) {
+    return this.admit(this.#walks, key);
+  }
+
+  admit(seen, key) {
+    if (seen.has(key)) return false;
+    this.#readings += 1;
+    if (this.#readings > MAX_READINGS) throw new GateFault('the command has more possible readings than the gate can judge');
+    seen.add(key);
+    return true;
+  }
+}
 
 function readBalanced(text, start) {
   let depth = 1;
@@ -1393,6 +1411,12 @@ function credentialWord(texts) {
 
 function walkCommand(text, context, visitor) {
   if (context.depth > MAX_SCRIPT_DEPTH + 8) throw new GateFault('command nested too deeply');
+  const ledger = context.ledger ?? new ReadingLedger();
+  const walkKey = JSON.stringify([
+    text, context.addsHiddenArguments === true, context.cwd ?? null, context.depth, [...new Set(context.allWords)].sort(),
+  ]);
+  if (!ledger.admitWalk(walkKey)) return [];
+  const runReadings = new Set();
   const raw = parseCommand(text);
   const ownWords = raw.flatMap((segment) => [
     ...segment.words.map((word) => word.text),
@@ -1403,6 +1427,10 @@ function walkCommand(text, context, visitor) {
   if (opening.stop !== null) return [opening.stop];
   let cwd = context.cwd;
   const visitWords = (segment, words, inner, outer) => {
+    const readingKey = JSON.stringify([
+      raw.indexOf(segment), words, inner.addsHiddenArguments === true, inner.cwd ?? null, outer.env, outer.envWords,
+    ]);
+    if (!ledger.admit(runReadings, readingKey)) return [];
     const stripped = stripWrappers(words);
     const hidden = inner.addsHiddenArguments === true || stripped.addsHiddenArguments;
     const nested = { ...inner, depth: inner.depth + 1, addsHiddenArguments: hidden };
@@ -1433,7 +1461,7 @@ function walkCommand(text, context, visitor) {
     };
     return [...delegated, ...visitor.segment(prepared, inner)];
   };
-  const results = raw.flatMap((segment) => visitWords(segment, segment.words, { ...context, allWords, cwd }, { env: {}, envWords: [] }));
+  const results = raw.flatMap((segment) => visitWords(segment, segment.words, { ...context, allWords, cwd, ledger }, { env: {}, envWords: [] }));
   return [...opening.extra, ...results];
 }
 
