@@ -20,6 +20,9 @@ const MIGRATE_SCRIPT = 'migrate.mjs';
 const READER_SETUP_SCRIPT = 'reader-setup.mjs';
 const READER_SETUP_API_FLAG = '--via-management-api';
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const SUPABASE_VALUE_OPTIONS = new Set([
+  '--db-url', '--workdir', '--profile', '-o', '--output', '--dns-resolver', '--network-id', '--project-ref', '-p', '--password',
+]);
 const INSTALLED_MIGRATE = '.claude/skills/platform-engineer/scripts/migrate.mjs';
 const INSTALLED_MIGRATE_SPELLED = `~/${INSTALLED_MIGRATE}`;
 const PLAN_DIGEST = /^[0-9a-f]{64}$/;
@@ -1505,7 +1508,7 @@ async function reviewPsql(visits, io) {
 
 function supabaseCall(segment) {
   const texts = segment.args.map((word) => word.text);
-  const valueAt = new Set(texts.flatMap((text, index) => (text === '--db-url' ? [index + 1] : [])));
+  const valueAt = new Set(texts.flatMap((text, index) => (SUPABASE_VALUE_OPTIONS.has(text) ? [index + 1] : [])));
   const dbUrls = texts.flatMap((text, index) => {
     if (text === '--db-url') return [texts[index + 1] ?? ''];
     return text.startsWith('--db-url=') ? [text.slice('--db-url='.length)] : [];
@@ -1513,7 +1516,7 @@ function supabaseCall(segment) {
   const has = (flag) => texts.some((text) => text === flag || text.startsWith(`${flag}=`));
   const words = texts.filter((text, index) => !text.startsWith('-') && !valueAt.has(index));
   return {
-    pair: words.slice(0, 2).join(' '),
+    pairs: new Set(words.slice(1).map((word, index) => `${words[index]} ${word}`)),
     linked: has('--linked'),
     local: has('--local'),
     remoteDbUrl: dbUrls.some((url) => !urisAllLoopback([url])),
@@ -1524,12 +1527,12 @@ function supabaseCall(segment) {
 function supabaseRefusal(segment) {
   if (segment.command !== 'supabase') return null;
   const call = supabaseCall(segment);
-  const label = `supabase ${call.pair}`;
+  const has = (pair) => call.pairs.has(pair);
   const remote = call.linked || call.remoteDbUrl;
-  if (call.pair === 'projects delete') return outright(label);
-  if (call.pair === 'db reset' && remote) return outright(`${label} on a remote database`);
-  if (call.pair === 'db push' && (remote || !(call.local || call.loopbackDbUrl))) return remotePushDeny(label);
-  if (call.pair === 'migration up' && remote) return remotePushDeny(label);
+  if (has('projects delete')) return outright('supabase projects delete');
+  if (has('db reset') && remote) return outright('supabase db reset on a remote database');
+  if (has('db push') && (remote || !(call.local || call.loopbackDbUrl))) return remotePushDeny('supabase db push');
+  if (has('migration up') && remote) return remotePushDeny('supabase migration up');
   return null;
 }
 
