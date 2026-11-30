@@ -173,6 +173,25 @@ async function fileErrors(file, io, classifyStatements) {
   return { errors, statements };
 }
 
+function validDependent(dependent) {
+  return dependent !== null && typeof dependent === 'object' && typeof dependent.kind === 'string'
+    && typeof dependent.name === 'string' && typeof dependent.possible === 'boolean';
+}
+
+function validMeasurement(entry) {
+  if (entry === undefined || !Number.isSafeInteger(entry.rowsLost) || entry.rowsLost < 0) return false;
+  if (typeof entry.rowsLostExact !== 'boolean' || typeof entry.absent !== 'boolean') return false;
+  if (!Array.isArray(entry.dependents) || !entry.dependents.every(validDependent)) return false;
+  return !entry.absent || (entry.rowsLost === 0 && entry.dependents.length === 0);
+}
+
+function measurementErrors(label, targets, file, index) {
+  return targets
+    .filter((target) => asList(target?.pending).includes(file))
+    .filter((target) => !validMeasurement(evidenceFor(target.measured, file, index)))
+    .map((target) => `${label} has no measurement of rows lost and dependents on target ${target.ref}`);
+}
+
 function measuredDependents(targets, file, index) {
   return targets.flatMap((target) =>
     asList(target?.measured)
@@ -279,6 +298,7 @@ export async function validatePlan(plan, io) {
         const entry = evidenceFor(evidence.destructive, file.path, index);
         const dependents = measuredDependents(targets, file.path, index);
         errors.push(...(await destructiveErrors(label, statement, entry, dependents, io)));
+        errors.push(...measurementErrors(label, targets, file.path, index));
       }
       if (statement.class === 'opaque' && !nonEmptyText(evidenceFor(evidence.opaque, file.path, index)?.reason)) {
         errors.push(`${label} (${describeStatement(statement)}) is opaque and has no reason`);
