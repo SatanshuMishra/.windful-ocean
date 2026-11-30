@@ -17,6 +17,7 @@ const URI_PATTERN = /(postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|sq
 const MAKE_TARGET = /migrat|db[:_-]?(push|reset|seed|deploy|drop|migrate)/i;
 const SQL_TOOL = /^(execute|run|apply)[_-]?(sql|query|migration)s?$/i;
 const MIGRATE_SCRIPT = 'migrate.mjs';
+const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const INSTALLED_MIGRATE = '.claude/skills/platform-engineer/scripts/migrate.mjs';
 const INSTALLED_MIGRATE_SPELLED = `~/${INSTALLED_MIGRATE}`;
 const PLAN_DIGEST = /^[0-9a-f]{64}$/;
@@ -1120,15 +1121,15 @@ function classifyFallback(segment, words, context) {
   return classifySegment({ ...segment, command: commandName(words[0].text), args: words.slice(1) }, context);
 }
 
-function classifyPackageScript(segment, context) {
+function packageScriptExpansion(segment, context) {
   const call = scriptCall(segment, packageInvocation(segment));
   if (call === null) return null;
   const names = call.names.filter((name) => typeof name === 'string' && name !== '');
   const args = call.args.filter((word) => word.text !== '--');
   const label = [segment.command, ...names].join(' ');
-  const fallback = classifyFallback(segment, call.fallback, context);
+  const unexpanded = { fallback: call.fallback, unseen: null, bodies: [], inner: null };
   if (context.depth >= MAX_SCRIPT_DEPTH) {
-    return combine([fallback, ask('package scripts nested too deeply to inspect', label)]);
+    return { ...unexpanded, unseen: ask('package scripts nested too deeply to inspect', label) };
   }
   const dir = call.dir === null ? context.cwd : resolveFile(call.dir, context);
   const found = call.unresolved ? null : readScripts(dir, context);
@@ -1136,18 +1137,24 @@ function classifyPackageScript(segment, context) {
     const unseen = [...names, ...args.map((word) => word.text)].some((text) => DB_SCRIPT_NAME.test(text))
       ? ask('package script whose package.json the gate cannot locate', label)
       : null;
-    return combine([fallback, unseen]);
+    return { ...unexpanded, unseen };
   }
   const forwarded = args.map(quoteWord).join(' ');
   const named = names.map((name) => found.scripts[name]).filter((body) => typeof body === 'string');
-  if (named.length === 0) return fallback;
+  if (named.length === 0) return unexpanded;
   const hooks = call.hooks ? names.flatMap((name) => [found.scripts[`pre${name}`], found.scripts[`post${name}`]]) : [];
   const bodies = [
     ...named.map((body) => (forwarded === '' ? body : `${body} ${forwarded}`)),
     ...hooks.filter((body) => typeof body === 'string'),
   ];
-  const inner = { ...context, cwd: found.dir, depth: context.depth + 1 };
-  return combine(bodies.map((body) => classifyCommand(body, inner)));
+  return { ...unexpanded, bodies, inner: { ...context, cwd: found.dir, depth: context.depth + 1 } };
+}
+
+function classifyPackageScript(segment, context) {
+  const expansion = packageScriptExpansion(segment, context);
+  if (expansion === null) return null;
+  const fallback = classifyFallback(segment, expansion.fallback, context);
+  return combine([fallback, expansion.unseen, ...expansion.bodies.map((body) => classifyCommand(body, expansion.inner))]);
 }
 
 function migrateVerb(segment) {
@@ -1185,7 +1192,7 @@ function classifySegment(segment, context) {
     const target = positionals(segment.args).find((word) => MAKE_TARGET.test(word));
     return target === undefined ? null : ask('make-style target that runs migrations', `${command} ${target}`);
   }
-  if (command === 'npm' || command === 'pnpm' || command === 'yarn' || command === 'bun') {
+  if (PACKAGE_MANAGERS.has(command)) {
     return classifyPackageScript(segment, context);
   }
   return null;
@@ -1239,7 +1246,7 @@ function walkCommand(text, context, visitor) {
       command: commandName(stripped.rest[0].text),
       args: stripped.rest.slice(1),
     };
-    return [visitor.segment(prepared, inner)];
+    return visitor.segment(prepared, inner);
   });
   return [...opening.extra, ...results];
 }
@@ -1252,7 +1259,7 @@ const JUDGE_VISITOR = Object.freeze({
     const startupAsk = psqlrc === undefined ? null : ask('psql start-up file that runs unseen SQL', psqlrc.split('=')[0]);
     return { stop: null, extra: [startupAsk] };
   },
-  segment: (segment, context) => classifySegment(segment, context),
+  segment: (segment, context) => [classifySegment(segment, context)],
 });
 
 function classifyCommand(text, context) {
@@ -1544,9 +1551,23 @@ function keychainRefusal(segment) {
   return null;
 }
 
+function fallbackSegment(segment, words) {
+  return { ...segment, words, command: commandName(words[0].text), args: words.slice(1) };
+}
+
+function reviewVisits(segment, context) {
+  const own = [{ segment, context }];
+  if (!PACKAGE_MANAGERS.has(segment.command)) return own;
+  const expansion = packageScriptExpansion(segment, context);
+  if (expansion === null) return own;
+  const fallback = expansion.fallback.length === 0 ? [] : reviewVisits(fallbackSegment(segment, expansion.fallback), context);
+  const scripts = expansion.bodies.flatMap((body) => walkCommand(body, expansion.inner, REVIEW_VISITOR));
+  return [...own, ...fallback, ...scripts];
+}
+
 const REVIEW_VISITOR = Object.freeze({
   open: () => ({ stop: null, extra: [] }),
-  segment: (segment, context) => ({ segment, context }),
+  segment: reviewVisits,
 });
 
 async function reviewBash(payload, judged, io) {
