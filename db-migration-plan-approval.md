@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
-Status: parked
-Updated: 2026-12-04T19:13:28.563Z
+Status: done
+Updated: 2026-12-04T19:13:31.223Z
 Next ids: c1 D2 R6 S2
 
 ## Goal
