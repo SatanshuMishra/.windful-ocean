@@ -6,12 +6,13 @@ const MODULES = {
   check: './check.mjs',
   sync: './settings.mjs',
   cutover: './cutover.mjs',
+  deps: './dependencies.mjs',
 };
 
 const command = process.argv[2];
 
 if (!Object.hasOwn(MODULES, command ?? '')) {
-  process.stderr.write('usage: node scripts/dotfiles/cli.mjs install|check|sync|cutover\n');
+  process.stderr.write('usage: node scripts/dotfiles/cli.mjs install|check|sync|cutover|deps\n');
   process.exit(2);
 }
 

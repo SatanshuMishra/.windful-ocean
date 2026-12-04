@@ -14,6 +14,7 @@ const HARNESS_SEGMENT = 'tests';
 
 const SPAWN_EXCEPTIONS = Object.freeze({
   'observer-audit/duckdb.mjs': 'the audit runner spawns a pinned read-only analytics binary an operator points at by absolute path, so routing it would need BOTH a wider deny-by-default allowlist governing every gh and git spawn in the engine AND the defeat of the path-qualified guard that allowlist depends on; an isolated declared site is the smaller erosion, and the binary reads event logs and writes nothing',
+  'database/supabase-api.mjs': 'readManagementToken reads the Management API token from the macOS Keychain by running security find-generic-password with fixed arguments and shell off, which the spec requires of this module; no engine chokepoint runs security',
 });
 
 function filesUnder(dir) {

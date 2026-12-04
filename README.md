@@ -117,6 +117,8 @@ node ~/.windful-ocean/scripts/dotfiles/cli.mjs install
 node ~/.windful-ocean/scripts/dotfiles/cli.mjs sync
 ```
 
+After a pull, `node scripts/dotfiles/cli.mjs deps` in the clone installs the locked packages from `package-lock.json`, and does nothing when they are already current.
+
 `install` leaves links that are already in place untouched and links any entry the pull added. `sync` adds new hooks, permissions and environment keys from the base without touching your machine keys.
 
 Never edit the live clone. Make changes in the development checkout, merge them to `main`, then run the three commands above.

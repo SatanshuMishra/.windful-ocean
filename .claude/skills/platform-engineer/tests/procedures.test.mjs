@@ -56,6 +56,15 @@ test('migration and hand-back procedures describe approval', () => {
   }
 });
 
+test('the migration procedures walk through the plan path and the management token', () => {
+  const migration = read('procedures/schema-migration.md');
+  for (const part of ['migrate.mjs plan', 'evidence file', 'baseline', 'sha256']) {
+    assert.ok(migration.includes(part), `schema-migration.md does not name ${part}`);
+  }
+  const facts = read('procedures/database-facts.md');
+  assert.ok(facts.includes('claude-supabase-management'), 'database-facts.md does not name the claude-supabase-management Keychain item');
+});
+
 test('every reader Docker proof fails without docker', (t) => {
   const emptyPath = mkdtempSync(join(tmpdir(), 'reader-role-no-docker-'));
   t.after(() => rmSync(emptyPath, { recursive: true, force: true }));

@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_TOKEN_PROFILE, createManagementApi, readManagementToken } from '../../../lib/database/supabase-api.mjs';
 
 const FACTS_PATH = fileURLToPath(new URL('../procedures/database-facts.md', import.meta.url));
 const READER_ROLE = 'claude_reader';
@@ -15,11 +16,14 @@ const PII_ENTRY = /^[A-Za-z_][A-Za-z0-9_$]*\.[A-Za-z_][A-Za-z0-9_$]*\.[A-Za-z_][
 const HOST = /^[A-Za-z0-9.:-]+$/;
 const PORT = /^[0-9]{1,5}$/;
 const SUPABASE_REF = /^[a-z]{20}$/;
+const TOKEN_PROFILE = /^[A-Za-z0-9._-]{1,64}$/;
 const SSL_MODES = new Set(['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']);
-const VALUE_FLAGS = new Set(['--service', '--supabase-ref', '--host', '--port', '--dbname', '--owner', '--schemas', '--app-roles', '--pii-file', '--sslmode']);
-const SWITCH_FLAGS = new Set(['--no-pii', '--refresh']);
+const VALUE_FLAGS = new Set(['--service', '--supabase-ref', '--host', '--port', '--dbname', '--owner', '--schemas', '--app-roles', '--pii-file', '--sslmode', '--profile']);
+const SWITCH_FLAGS = new Set(['--no-pii', '--refresh', '--via-management-api']);
 const COMMITTED = 'reader-setup:committed';
 const ROLLED_BACK = 'reader-setup:rolled-back';
+const GAPS_MARKER = 'reader-setup:gaps';
+const GAP_SEPARATOR = '; ';
 const READER_CHECK = "select current_user, current_setting('default_transaction_read_only')";
 const DEFAULTS = Object.freeze({
   port: '5432',
@@ -38,7 +42,10 @@ const USAGE = [
   '  --app-roles <a,b>        the roles the application calls functions as, default anon,authenticated,service_role',
   '  --sslmode <mode>         default require',
   '  --refresh                re-grant an existing reader after a migration, without a new password',
+  '  --via-management-api     run the setup through the Supabase Management API; needs --supabase-ref',
+  '  --profile <name>         the Keychain profile of the Management API token, default default',
   'The owner password is read from the terminal with echo off, or from the first line of standard input.',
+  'With --via-management-api no owner password is read: the Management API token comes from the macOS Keychain.',
 ].join('\n');
 
 export class UsageError extends Error {}
@@ -104,6 +111,11 @@ export function parseOptions(argv, readFile) {
   if (!IDENTIFIER.test(owner)) throw new UsageError('--owner must be a plain identifier');
   const sslmode = flags.get('--sslmode') ?? DEFAULTS.sslmode;
   if (!SSL_MODES.has(sslmode)) throw new UsageError(`--sslmode must be one of ${[...SSL_MODES].join(', ')}`);
+  const viaManagementApi = flags.get('--via-management-api') === true;
+  if (viaManagementApi && flags.get('--supabase-ref') === undefined) throw new UsageError('--via-management-api needs --supabase-ref');
+  const profile = flags.get('--profile');
+  if (profile !== undefined && !viaManagementApi) throw new UsageError('--profile is only used with --via-management-api');
+  if (profile !== undefined && !TOKEN_PROFILE.test(profile)) throw new UsageError('--profile must be 1 to 64 letters, digits, dots, underscores or hyphens');
   return Object.freeze({
     service,
     connection: connectionFrom(flags),
@@ -113,6 +125,9 @@ export function parseOptions(argv, readFile) {
     appRoles: commaList(flags.get('--app-roles') ?? DEFAULTS.appRoles, '--app-roles'),
     pii: noPii ? '' : parsePiiList(readFile(piiFile)),
     refresh: flags.get('--refresh') === true,
+    viaManagementApi,
+    supabaseRef: flags.get('--supabase-ref'),
+    profile: profile ?? DEFAULT_TOKEN_PROFILE,
   });
 }
 
@@ -130,17 +145,28 @@ function withoutRoleCreation(setupSql) {
   return setupSql.slice(end + 2);
 }
 
-export function setupScript({ setupSql, gapSql, schemas, pii, appRoles, password, refresh }) {
-  const fill = (sql) => sql
+function fillPlaceholders(sql, { schemas, pii, appRoles, password }) {
+  return sql
     .replaceAll('__APP_SCHEMAS__', schemas)
     .replaceAll('__PII_COLUMNS__', pii)
     .replaceAll('__APP_ROLES__', appRoles)
     .replaceAll('__READER_PASSWORD__', password);
+}
+
+export function filledSetupSql({ setupSql, schemas, pii, appRoles, password, refresh }) {
   const setup = refresh ? withoutRoleCreation(setupSql) : setupSql;
-  const gapQuery = fill(gapSql).trim().replace(/;$/, '');
+  return fillPlaceholders(setup, { schemas, pii, appRoles, password });
+}
+
+export function filledGapQuery({ gapSql, schemas, pii, appRoles, password }) {
+  return fillPlaceholders(gapSql, { schemas, pii, appRoles, password }).trim().replace(/;$/, '');
+}
+
+export function setupScript({ setupSql, gapSql, schemas, pii, appRoles, password, refresh }) {
+  const gapQuery = filledGapQuery({ gapSql, schemas, pii, appRoles, password });
   return [
     'BEGIN;',
-    fill(setup),
+    filledSetupSql({ setupSql, schemas, pii, appRoles, password, refresh }),
     `SELECT gap FROM (${gapQuery}) AS reader_setup_gaps ORDER BY gap;`,
     `SELECT count(*) = 0 AS reader_setup_clean FROM (${gapQuery}) AS reader_setup_gaps \\gset`,
     '\\if :reader_setup_clean',
@@ -152,6 +178,31 @@ export function setupScript({ setupSql, gapSql, schemas, pii, appRoles, password
     '\\endif',
     '',
   ].join('\n');
+}
+
+export function managementApiSetupQuery({ setupSql, gapSql, schemas, pii, appRoles, password, refresh }) {
+  const gapQuery = filledGapQuery({ gapSql, schemas, pii, appRoles, password });
+  return [
+    filledSetupSql({ setupSql, schemas, pii, appRoles, password, refresh }),
+    'DO $reader_setup_guard$',
+    'DECLARE',
+    '  gaps text;',
+    'BEGIN',
+    `  SELECT string_agg(gap, '${GAP_SEPARATOR}' ORDER BY gap) INTO gaps FROM (${gapQuery}) AS reader_setup_gaps;`,
+    '  IF gaps IS NOT NULL THEN',
+    `    RAISE EXCEPTION '${GAPS_MARKER} %', gaps;`,
+    '  END IF;',
+    'END',
+    '$reader_setup_guard$;',
+    '',
+  ].join('\n');
+}
+
+export function gapsFromFailure(message) {
+  const start = message.indexOf(GAPS_MARKER);
+  if (start === -1) return null;
+  const [listed] = message.slice(start + GAPS_MARKER.length).split('\n');
+  return listed.split(GAP_SEPARATOR).map((gap) => gap.trim()).filter((gap) => gap.length > 0);
 }
 
 export function serviceSection(service, connection, sslmode) {
@@ -238,8 +289,80 @@ function checkReader(service, env) {
   });
 }
 
+function setupInputs(options, readerPassword) {
+  const facts = readFileSync(FACTS_PATH, 'utf8');
+  return Object.freeze({
+    setupSql: fencedBlock(facts, 'sql reader-setup'),
+    gapSql: fencedBlock(facts, 'sql reader-gap-check'),
+    schemas: options.schemas,
+    pii: options.pii,
+    appRoles: options.appRoles,
+    password: readerPassword,
+    refresh: options.refresh,
+  });
+}
+
+function reportGaps(stderr, gaps) {
+  stderr.write(`${gaps.map((gap) => `gap: ${gap}`).join('\n')}\nThe gap check found ${gaps.length} problem(s), so the setup was rolled back and nothing was changed.\n`);
+}
+
+async function setupThroughOwner(options, readerPassword, io) {
+  const { env, stdin, stderr } = io;
+  const ownerPassword = await readOwnerPassword(stdin, stderr);
+  if (ownerPassword.length === 0) {
+    stderr.write('No owner password was given, so nothing was changed.\n');
+    return Object.freeze({ code: 2, secrets: [] });
+  }
+  const secrets = [readerPassword, ownerPassword];
+  const script = setupScript(setupInputs(options, readerPassword));
+  const result = runOwnerScript(options, ownerPassword, script, env);
+  const output = redact(`${result.stdout ?? ''}`, secrets);
+  const lines = output.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+
+  if (result.error || result.status !== 0) {
+    const reason = result.error ? result.error.message : redact(result.stderr ?? '', secrets).trim();
+    stderr.write(`The setup failed, and nothing was changed because it runs in one transaction:\n${reason}\n`);
+    return Object.freeze({ code: 1, secrets });
+  }
+  if (lines.includes(ROLLED_BACK) || !lines.includes(COMMITTED)) {
+    reportGaps(stderr, lines.filter((line) => line !== ROLLED_BACK && line !== COMMITTED));
+    return Object.freeze({ code: 1, secrets });
+  }
+  return Object.freeze({ code: 0, secrets });
+}
+
+async function setupThroughManagementApi(options, readerPassword, io) {
+  const { env, stderr, apiBaseUrl } = io;
+  const secrets = [readerPassword];
+  const token = await (async () => {
+    try {
+      return await readManagementToken({ profile: options.profile, env });
+    } catch (error) {
+      stderr.write(`The Management API token could not be read, so nothing was changed:\n${redact(error.message, secrets)}\n`);
+      return null;
+    }
+  })();
+  if (token === null) return Object.freeze({ code: 2, secrets });
+  const tokenSecrets = [...secrets, token];
+  const api = createManagementApi({ token, ...(apiBaseUrl === undefined ? {} : { baseUrl: apiBaseUrl }) });
+  const query = managementApiSetupQuery(setupInputs(options, readerPassword));
+  try {
+    await api.writeQuery(options.supabaseRef, query);
+  } catch (error) {
+    const message = redact(error.message, tokenSecrets);
+    const gaps = gapsFromFailure(message);
+    if (gaps === null || gaps.length === 0) {
+      stderr.write(`The setup failed, and nothing was changed because it runs as one query:\n${message}\n`);
+    } else {
+      reportGaps(stderr, gaps);
+    }
+    return Object.freeze({ code: 1, secrets: tokenSecrets });
+  }
+  return Object.freeze({ code: 0, secrets: tokenSecrets });
+}
+
 export async function main(argv, io) {
-  const { env, home, stdin, stdout, stderr } = io;
+  const { env, home, stdout, stderr } = io;
   const options = (() => {
     try {
       return parseOptions(argv, (file) => readFileSync(file, 'utf8'));
@@ -263,38 +386,11 @@ export async function main(argv, io) {
     return 2;
   }
 
-  const ownerPassword = await readOwnerPassword(stdin, stderr);
-  if (ownerPassword.length === 0) {
-    stderr.write('No owner password was given, so nothing was changed.\n');
-    return 2;
-  }
-
-  const facts = readFileSync(FACTS_PATH, 'utf8');
   const readerPassword = options.refresh ? '' : randomBytes(32).toString('base64url');
-  const script = setupScript({
-    setupSql: fencedBlock(facts, 'sql reader-setup'),
-    gapSql: fencedBlock(facts, 'sql reader-gap-check'),
-    schemas: options.schemas,
-    pii: options.pii,
-    appRoles: options.appRoles,
-    password: readerPassword,
-    refresh: options.refresh,
-  });
-  const secrets = [readerPassword, ownerPassword];
-  const result = runOwnerScript(options, ownerPassword, script, env);
-  const output = redact(`${result.stdout ?? ''}`, secrets);
-  const lines = output.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
-
-  if (result.error || result.status !== 0) {
-    const reason = result.error ? result.error.message : redact(result.stderr ?? '', secrets).trim();
-    stderr.write(`The setup failed, and nothing was changed because it runs in one transaction:\n${reason}\n`);
-    return 1;
-  }
-  if (lines.includes(ROLLED_BACK) || !lines.includes(COMMITTED)) {
-    const gaps = lines.filter((line) => line !== ROLLED_BACK && line !== COMMITTED);
-    stderr.write(`${gaps.map((gap) => `gap: ${gap}`).join('\n')}\nThe gap check found ${gaps.length} problem(s), so the setup was rolled back and nothing was changed.\n`);
-    return 1;
-  }
+  const setup = options.viaManagementApi
+    ? await setupThroughManagementApi(options, readerPassword, io)
+    : await setupThroughOwner(options, readerPassword, io);
+  if (setup.code !== 0) return setup.code;
 
   if (!options.refresh) {
     appendPrivate(servicePath, serviceSection(options.service, options.connection, options.sslmode));
@@ -304,7 +400,7 @@ export async function main(argv, io) {
   const check = checkReader(options.service, env);
   const answer = (check.stdout ?? '').trim();
   if (check.status !== 0 || answer !== `${READER_ROLE}|on`) {
-    const reason = redact(`${check.stderr ?? ''}${answer}`, secrets).trim();
+    const reason = redact(`${check.stderr ?? ''}${answer}`, setup.secrets).trim();
     stderr.write(`The reader is set up, but logging in through ${options.service} did not answer as a read-only ${READER_ROLE}:\n${reason}\n`);
     return 1;
   }

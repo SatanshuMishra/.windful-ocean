@@ -33,6 +33,8 @@ Six things, in this order:
 
 A database change that ran with the user's approval is reported per database, with that approval, the exact command run, and the verification read with its result.
 
+A Supabase migration plan is handed over, not applied, by an unattended run, where no one can answer the prompt, and by a session where approval is withheld: put the plan path and its sha256 in the result, with the apply command and the plan summary that `migrate.mjs plan` printed, then continue with the rest of the task without applying it. The human runs that apply command, whose one prompt covers every target. An apply that ran with approval is reported per target, with the verification result the apply printed for each.
+
 ## 4. What the hand-back never contains
 
 - A credential value, even a redacted-looking one.

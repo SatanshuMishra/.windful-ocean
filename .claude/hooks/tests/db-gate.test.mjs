@@ -480,7 +480,7 @@ test('denies on malformed or unreadable payloads', () => {
 });
 
 test('the hook script prints one decision and exits 0', () => {
-  const asked = runHook(bashPayload('supabase db push'));
+  const asked = runHook(bashPayload('psql -h db.example.com -c "select 1"'));
   assert.equal(asked.status, 0);
   const lines = asked.stdout.split('\n').filter((line) => line !== '');
   assert.equal(lines.length, 1);
