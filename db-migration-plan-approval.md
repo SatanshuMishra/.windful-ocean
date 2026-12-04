@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: parked
-Updated: 2026-12-04T18:43:28.403Z
+Updated: 2026-12-04T18:43:32.335Z
 Next ids: c1 D2 R6 S2
 
 ## Goal
@@ -15,9 +15,9 @@ The change is open for review as SatanshuMishra/.windful-ocean#362 from feat/db-
 
 ## Next step
 
-Owner chooses how the owner-ruled change ships: open its pull request outside the drive from owner-ruling/db-migration-plan-approval after merging main in, or fix the pipeline's R4 matcher and restore behaviour first and rerun.
+Owner reviews and merges SatanshuMishra/.windful-ocean#362. After the merge, remove by hand the ship worktree .claude/worktrees/db-migration-plan-approval-ship, the MSP worktree under ~/.mitosis/runs/.windful-ocean/db-migration-plan-approval, the local branches owner-ruling/db-migration-plan-approval and mitosis/plan-approval, and the ref refs/original/refs/heads/feat/db-migration-plan-approval; then confirm criterion 5.14 on a development project before the first production apply.
 
-Needs: R3, R4, R5, S1.
+Needs: R2, R4, R5.
 
 ## Decisions in force
 
