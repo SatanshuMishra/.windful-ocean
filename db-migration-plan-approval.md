@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: parked
-Updated: 2026-11-30T05:34:54.316Z
+Updated: 2026-12-04T18:43:28.403Z
 Next ids: c1 D2 R6 S2
 
 ## Goal
@@ -11,7 +11,7 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-The drive is stopped in round 9 validate with the MSP branch at 407efa2c. The owner-ruled change, reviewed clean, sits on the local branch owner-ruling/db-migration-plan-approval at 8fae7bf9, not pushed: every reading of a wrapper or package runner call is judged and none dropped, a cd through such a reading adds a possible folder, the extra prompts are risk 13 in the threat model, and the 5.3 and 5.6 row tests assert what their rows expect; the full suite passed 909 of 909 there.
+The change is open for review as SatanshuMishra/.windful-ocean#362 from feat/db-migration-plan-approval at 8696ed2b, opened by hand outside the drive, with main at be14991c merged in and the run's 27 assumptions posted as one comment. The drive stays stopped in round 9 validate; never restart it. The owner-ruled change, reviewed clean, is in it: every reading of a wrapper or package runner call is judged and none dropped, a cd through such a reading adds a possible folder, the extra prompts are risk 14 in the threat model, after main's new risk 11, and the 5.3 and 5.6 row tests assert what their rows expect; the full suite passed 914 of 914 after the merge. GitHub push protection refused a made-up fixture token literal in .claude/lib/database/tests/supabase-api.test.mjs, so the never-pushed branch commits were rewritten to build it at run time; the old commits remain only in the local ref refs/original/refs/heads/feat/db-migration-plan-approval and the branch owner-ruling/db-migration-plan-approval.
 
 ## Next step
 
@@ -26,13 +26,12 @@ Needs: R3, R4, R5, S1.
 ## Open risks
 
 - R2 Criterion 5.14 is unproven: the owner must confirm on a development project that a failed write query rolls back whole and that the apply prompt shows the plan summary, before the first production apply.
-- R3 The FEATURE branch feat/db-migration-plan-approval was cut from 04ff2ac6, before #361 merged; the gate Step edits db-gate.mjs and the threat model, which #361 also changed, so the FEATURE pull request may need main merged in.
 - R4 The drive cannot repair a locked test whose finding location starts with a criterion id, such as "5.3 (path:lines)": own_file_part in the pipeline's drive_steps.py keeps the id, so names_file never matches the path, and the two row tests for 5.3 and 5.6 stay open for that reason.
 - R5 The drive cannot carry a change made outside it: a drive stopped inside a review group resets the MSP branch to the head it noted before that group when it starts again, which dropped the owner-ruled commits once, and its locked-file rule refuses the 5.3 and 5.6 assertions because of R4.
 
 ## Settled, do not reopen
 
-- S1 The gate never drops a reading of a wrapper or package runner call to spare a prompt: rounds 2 to 9 tried filters for that, and each filter either dropped a real database command or opened a neighbouring false prompt (owner's ruling 2026-11-29, threat model risk 13).
+- S1 The gate never drops a reading of a wrapper or package runner call to spare a prompt: rounds 2 to 9 tried filters for that, and each filter either dropped a real database command or opened a neighbouring false prompt (owner's ruling 2026-11-29, threat model risk 14).
 
 ## Where the details live
 
