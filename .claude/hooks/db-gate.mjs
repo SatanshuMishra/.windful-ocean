@@ -135,6 +135,19 @@ const RAILWAY_MCP_READ = new Set([
   'fetch-docs', 'search-templates',
 ]);
 
+const SUPABASE_MCP_READ = new Set([
+  'list_organizations', 'get_organization', 'list_projects', 'get_project', 'get_cost', 'confirm_cost',
+  'list_tables', 'list_extensions', 'list_migrations', 'get_logs', 'get_advisors', 'get_project_url',
+  'get_publishable_keys', 'get_anon_key', 'generate_typescript_types', 'list_edge_functions',
+  'get_edge_function', 'list_branches', 'list_storage_buckets', 'get_storage_config', 'search_docs',
+]);
+const SUPABASE_MCP_CHANGE = new Set([
+  'pause_project', 'restore_project', 'deploy_edge_function', 'update_storage_config',
+  'delete_branch', 'merge_branch', 'reset_branch', 'rebase_branch',
+]);
+const SUPABASE_MCP_CREATE = new Set(['create_project', 'create_branch']);
+const SUPABASE_PROJECT_REF = /^[a-z]{20}$/;
+
 const PACKAGE_BUILTINS = new Set([
   'install', 'i', 'add', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'test', 't', 'build',
   'dlx', 'exec', 'x', 'create', 'init', 'link', 'unlink', 'list', 'ls', 'outdated', 'publish', 'pack',
@@ -1621,7 +1634,11 @@ function isSqlTool(parts) {
   return !parts.railway && (SQL_TOOL.test(parts.tool) || parts.lower === 'apply_migration');
 }
 
-function classifyMcp(toolName) {
+function hasSupabaseCreateInput(input) {
+  return typeof input.confirm_cost_id === 'string' || SUPABASE_PROJECT_REF.test(String(input.project_id ?? ''));
+}
+
+function classifyMcp(toolName, input) {
   const parts = mcpParts(toolName);
   const { tool, lower } = parts;
   if (parts.railway) {
@@ -1630,6 +1647,12 @@ function classifyMcp(toolName) {
     return ask('Railway MCP tool outside the read list', toolName);
   }
   if (isSqlTool(parts)) return ask('SQL tool', toolName);
+  if (parts.server.toLowerCase().includes('supabase')) {
+    if (SUPABASE_MCP_READ.has(lower)) return null;
+    return ask('Supabase MCP tool outside the read list', toolName);
+  }
+  if (SUPABASE_MCP_CHANGE.has(lower)) return ask('database project, branch or deploy tool', toolName);
+  if (SUPABASE_MCP_CREATE.has(lower) && hasSupabaseCreateInput(input)) return ask('Supabase project or branch creation', toolName);
   return null;
 }
 
@@ -1650,7 +1673,10 @@ export function judge(payload, io = defaultIo()) {
       if (typeof command !== 'string') return fault('the Bash command is not a string');
       return classifyCommand(command, { io, cwd: payload.cwd, depth: 0, allWords: [] });
     }
-    if (toolName.startsWith('mcp__')) return classifyMcp(toolName);
+    if (toolName.startsWith('mcp__')) {
+      const input = payload.tool_input;
+      return classifyMcp(toolName, input !== null && typeof input === 'object' && !Array.isArray(input) ? input : {});
+    }
     return null;
   } catch (error) {
     return faultFrom(error);
