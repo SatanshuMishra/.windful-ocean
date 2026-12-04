@@ -1,6 +1,6 @@
 # db-migration-plan-approval: Approve migrations once per run across every relevant database, with evidence before any destructive statement
 Status: parked
-Updated: 2026-12-04T18:43:32.335Z
+Updated: 2026-12-04T18:48:39.862Z
 Next ids: c1 D2 R6 S2
 
 ## Goal
@@ -11,7 +11,7 @@ In .windful-ocean, let an autonomous run write migrations, stop, and take one ap
 
 ## Where things stand
 
-The change is open for review as SatanshuMishra/.windful-ocean#362 from feat/db-migration-plan-approval at 8696ed2b, opened by hand outside the drive, with main at be14991c merged in and the run's 27 assumptions posted as one comment. The drive stays stopped in round 9 validate; never restart it. The owner-ruled change, reviewed clean, is in it: every reading of a wrapper or package runner call is judged and none dropped, a cd through such a reading adds a possible folder, the extra prompts are risk 14 in the threat model, after main's new risk 11, and the 5.3 and 5.6 row tests assert what their rows expect; the full suite passed 914 of 914 after the merge. GitHub push protection refused a made-up fixture token literal in .claude/lib/database/tests/supabase-api.test.mjs, so the never-pushed branch commits were rewritten to build it at run time; the old commits remain only in the local ref refs/original/refs/heads/feat/db-migration-plan-approval and the branch owner-ruling/db-migration-plan-approval.
+The change is open for review as SatanshuMishra/.windful-ocean#362 from feat/db-migration-plan-approval at c250c605, opened by hand outside the drive, with main at be14991c merged in and the run's 27 assumptions posted as one comment. The drive stays stopped in round 9 validate; never restart it. The owner-ruled change, reviewed clean, is in it: every reading of a wrapper or package runner call is judged and none dropped, a cd through such a reading adds a possible folder, the extra prompts are risk 14 in the threat model, after main's new risk 11, and the 5.3 and 5.6 row tests assert what their rows expect; the full suite passed 914 of 914 after the merge. GitHub push protection refused a made-up fixture token literal in .claude/lib/database/tests/supabase-api.test.mjs, so the never-pushed branch commits were rewritten to build it at run time; the ci workflow's gitleaks scan then flagged four more fixture tokens in the platform-engineer tests, so the branch was rewritten the same way again and force-pushed with a lease from 8696ed2b; the old commits remain only in the local ref refs/original/refs/heads/feat/db-migration-plan-approval and the branch owner-ruling/db-migration-plan-approval.
 
 ## Next step
 
