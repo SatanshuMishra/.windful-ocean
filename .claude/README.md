@@ -31,7 +31,7 @@ In the order it takes effect:
 | `agents/` | Subagent definitions — one file per role (code-reviewer, validator, researcher, machinist, and others), each scoped to a lane. |
 | `hooks/` | Shell/Node scripts that fire on the events wired in `settings.json`. |
 | `lib/` | Shared library code imported by hooks and skills. |
-| `rules/` | Standing invariants — coding style, security, database access, the request pipeline, and more — that `CLAUDE.md` points to. |
+| `rules/` | Standing invariants — coding style, security, database access and more — that `CLAUDE.md` points to. |
 | `skills/` | Named, invokable procedures. |
 | `settings.json` | The base of hooks, permissions and environment that `sync` merges into `~/.claude/settings.json`, which alone holds machine choices such as the model, the plugin list and the theme. Loaded first. |
 | `CLAUDE.md` | The always-loaded global invariants. |

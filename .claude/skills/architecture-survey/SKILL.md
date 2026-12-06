@@ -1,6 +1,6 @@
 ---
 name: architecture-survey
-description: Survey a repository for deepening opportunities, show them as one visual HTML report, then grill the candidate you pick and hand it to interphase.
+description: Survey a repository for deepening opportunities, show them as one visual HTML report, then grill the candidate you pick until its decisions are settled.
 disable-model-invocation: true
 argument-hint: "[module, subsystem or pain point to focus on]"
 license: MIT. Adapted from mattpocock/skills (improve-codebase-architecture, codebase-design). See LICENSE.md.
@@ -62,6 +62,6 @@ Done when every decision is settled and the owner confirms the shared understand
 
 ## 6. Hand off
 
-Start the request pipeline with the owner's intent and the settled decisions as the request, and let it pick the lane. The interview is already done, so when the pipeline invokes the interphase pathway skill, usually `interphase:feature`, end that call with `Work autonomously.` so interphase writes the spec from the settled decisions without asking them again. The survey itself changes no code.
+Give the owner the settled decisions and their intent as the request for the change. The interview is already done, so the change starts from those decisions without asking them again. The survey itself changes no code.
 
-Done when interphase has accepted the request, or the owner has declined the hand-off.
+Done when the owner has the request, or has declined the hand-off.

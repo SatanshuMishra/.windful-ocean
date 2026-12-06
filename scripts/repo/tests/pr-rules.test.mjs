@@ -10,10 +10,9 @@ const G1_ROW = '| G1 | No pull request in this environment is merged by an agent
 
 const ROUND_1_MATCHER = 'mcp__github__create_pull_request|mcp__plugin_github_github__create_pull_request';
 const ROUND_2_MATCHER = '^mcp__.+__(create_pull_request|merge_pull_request)$';
-const NEVER_MERGE = 'Never merge a pull request.';
+const NEVER_MERGE = 'Only a human merges.';
 
-const PR_LINE = '- Open every pull request with one plain `gh pr create --title <title> --body-file <file>` Bash command carrying the title and body `pull-request render` prints, so the desktop app arms Auto-fix on a pull request this session opens; hooks refuse any other form, title or body, gh api POSTs to the pulls endpoint stay denied, and the GitHub MCP `create_pull_request` tool with render\'s output is the fallback. Only a human merges. The `pull-request:open` skill carries the title grammar and body fields.';
-const PIPELINE_LINE = '- Every request that changes a git repository picks a lane up front: direct for a one-sentence change with a known cause (edit, test, open a pull request), standard for a small change interphase\'s brief lane carries (one build, one review round), and full for the rest (an interview up front, then interphase specs it, mitosis builds it, independent reviewers judge it, and confirmed blockers are fixed directly on the branch until review is green or a diagnosis classes a blocker blocked, which opens it as a draft pull request, or stops the run with nothing pushed when the blocked blocker is CRITICAL). Only the full lane\'s interview asks the user anything; after its read-back is approved, the run goes to the last pull request without a question, filling any later gap from the recorded intent. Rule: `~/.claude/rules/common/pipeline.md`.';
+const PR_LINE = '- Open every pull request with one plain `gh pr create --title <title> --body-file <file>` Bash command, so the desktop app arms Auto-fix on a pull request this session opens; hooks refuse any other form, gh api POSTs to the pulls endpoint stay denied, and the GitHub MCP `create_pull_request` tool is the fallback. Only a human merges.';
 
 function repoPath(relativePath) {
   return `${REPO_ROOT}/${relativePath}`;
@@ -31,25 +30,12 @@ function sectionOf(content, heading) {
   return next === -1 ? rest : rest.slice(0, next);
 }
 
-test('CLAUDE.md names pull-request render, the MCP create tool and the pipeline rule', () => {
+test('CLAUDE.md opens pull requests with one plain command and mandates no pipeline', () => {
   const lines = read('.claude/CLAUDE.md').split('\n');
   assert.ok(lines.includes(PR_LINE), 'CLAUDE.md does not hold the pull-request line');
-  const pipelineIndex = lines.indexOf(PIPELINE_LINE);
-  assert.notEqual(pipelineIndex, -1, 'CLAUDE.md does not hold the pipeline line');
-  const memoryIndex = lines.findIndex((line) => line.startsWith('- Persistent memory'));
-  assert.notEqual(memoryIndex, -1, 'CLAUDE.md has no Persistent memory line');
-  assert.equal(pipelineIndex, memoryIndex - 1);
+  assert.deepEqual(lines.filter((line) => line.includes('pull-request render') || line.includes('picks a lane') || line.includes('pipeline.md')), []);
+  assert.equal(existsSync(repoPath('.claude/rules/common/pipeline.md')), false, 'pipeline.md is still in the repository');
   assert.deepEqual(lines.filter((line) => line.includes('pr.mjs') || line.includes('pr-create')), []);
-});
-
-test("CLAUDE.md's pipeline line fixes until green or a diagnosed block", () => {
-  const claude = read('.claude/CLAUDE.md');
-  assert.ok(claude.split('\n').includes(PIPELINE_LINE), 'CLAUDE.md does not hold the pipeline line');
-  assert.ok(
-    PIPELINE_LINE.includes('fixed directly on the branch until review is green or a diagnosis classes a blocker blocked, which opens it as a draft pull request, or stops the run with nothing pushed when the blocked blocker is CRITICAL)'),
-    'the full-lane clause does not end with the until-green wording',
-  );
-  assert.ok(!claude.includes('at most two fix rounds'), 'CLAUDE.md still holds at most two fix rounds');
 });
 
 test("the threat model's G3 describes the MCP create tool behind the format hook", () => {
@@ -81,17 +67,6 @@ test("the threat model's G3 describes the MCP create tool behind the format hook
   }
 });
 
-test('the pipeline rule hands shipping to the pipeline:run skill', () => {
-  const relativePath = '.claude/rules/common/pipeline.md';
-  assert.ok(existsSync(repoPath(relativePath)), 'pipeline.md is not in the repository');
-  const rule = read(relativePath);
-  assert.ok(rule.includes('`pipeline:run` skill'), 'pipeline.md does not name the pipeline:run skill');
-  assert.ok(rule.includes('`pull-request render`'), 'pipeline.md does not name pull-request render for the direct lane');
-  for (const term of ['pr_adapter', 'pr/<msp>.json', '--pr-command']) {
-    assert.ok(!rule.includes(term), `pipeline.md still names ${term}`);
-  }
-});
-
 test('the attribution census and the auditor route pull requests to files that exist', () => {
   const census = read('scripts/repo/tests/attribution-census.test.mjs');
   assert.ok(census.includes("'.claude/hooks/block-destructive-bash.sh'"), 'the census does not list block-destructive-bash.sh');
@@ -100,7 +75,8 @@ test('the attribution census and the auditor route pull requests to files that e
     .split('\n')
     .filter((line) => line.startsWith('| a pull request |'));
   assert.equal(rows.length, 1);
-  assert.ok(rows[0].includes('`pull-request render`'), 'the pull request row does not name pull-request render');
+  assert.ok(rows[0].includes('`gh pr create --title <title> --body-file <file>`'), 'the pull request row does not name the plain create command');
+  assert.ok(!rows[0].includes('pull-request render'), 'the pull request row still names pull-request render');
   assert.ok(rows[0].includes('create_pull_request'), 'the pull request row does not name create_pull_request');
   assert.ok(!rows[0].includes('pull-requests.md'), 'the pull request row still names pull-requests.md');
   assert.ok(!rows[0].includes('`pull-request:open`'), 'the pull request row still names pull-request:open');
@@ -126,10 +102,10 @@ test("round 2: the auditor's pull-request row passes the skill-router lint", () 
   );
   assert.equal(lint.status, 0, `the skill-router lint failed: ${lint.stderr}`);
   const row = pullRequestRow();
-  for (const term of ['pull-request plugin', '`pull-request render`', 'create_pull_request']) {
+  for (const term of ['`gh pr create --title <title> --body-file <file>`', 'create_pull_request']) {
     assert.ok(row.includes(term), `the pull request row does not name ${term}`);
   }
-  for (const term of ['`pull-request:open`', '.claude/skills/pr/SKILL.md', 'pr-render', 'pull-requests.md']) {
+  for (const term of ['`pull-request:open`', 'pull-request render', 'pull-request plugin', '.claude/skills/pr/SKILL.md', 'pr-render', 'pull-requests.md']) {
     assert.ok(!row.includes(term), `the pull request row still names ${term}`);
   }
   assert.ok(!row.includes('`pr`'), 'the pull request row still backticks the bare name pr');
@@ -166,9 +142,8 @@ test("round 3: the threat model's G3 states the closed grammars", () => {
   assert.ok(lines.includes(G1_ROW), 'the G1 row changed');
 });
 
-test('Unchanged: the pipeline rule keeps never merging', () => {
-  const rule = read('.claude/rules/common/pipeline.md');
-  assert.ok(rule.includes(NEVER_MERGE), 'the pipeline rule does not hold the never-merge sentence');
+test('Unchanged: CLAUDE.md keeps only a human merging', () => {
+  assert.ok(read('.claude/CLAUDE.md').includes(NEVER_MERGE), 'CLAUDE.md does not hold the human-merges sentence');
 });
 
 test("round 4: the threat model's G3 states the URL rule", () => {
@@ -182,15 +157,13 @@ test("round 4: the threat model's G3 states the URL rule", () => {
 });
 
 const KEPT_TESTS = Object.freeze([
-  'CLAUDE.md names pull-request render, the MCP create tool and the pipeline rule',
-  "CLAUDE.md's pipeline line fixes until green or a diagnosed block",
+  'CLAUDE.md opens pull requests with one plain command and mandates no pipeline',
   "the threat model's G3 describes the MCP create tool behind the format hook",
-  'the pipeline rule hands shipping to the pipeline:run skill',
   'the attribution census and the auditor route pull requests to files that exist',
   "round 2: the auditor's pull-request row passes the skill-router lint",
   'round 2: the threat model records the hook switch-off and the any-server gate',
   "round 3: the threat model's G3 states the closed grammars",
-  'Unchanged: the pipeline rule keeps never merging',
+  'Unchanged: CLAUDE.md keeps only a human merging',
   "round 4: the threat model's G3 states the URL rule",
   'Unchanged: the moved pr rules keep their other checks',
   'the auditor names no skill of a plugin the cutover installs',
