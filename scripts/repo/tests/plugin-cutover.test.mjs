@@ -21,7 +21,6 @@ const MOVED_PATHS = Object.freeze([
 
 const MOVED_TESTS = Object.freeze([
   'scripts/repo/tests/pr-rules.test.mjs',
-  'scripts/repo/tests/pipeline-rule.test.mjs',
   'scripts/repo/tests/attribution-census.test.mjs',
   'scripts/repo/tests/spawn-chokepoint.test.mjs',
   'scripts/repo/tests/plugin-cutover.test.mjs',

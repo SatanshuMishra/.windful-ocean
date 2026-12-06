@@ -6,7 +6,7 @@ VERDICT_DENY="deny"
 FAULT_FALLBACK="the gate could not classify this command"
 SEGMENT_LIMIT=64
 CHAIN_DENY_REASON="this command chains more commands than the gate can judge inside its timeout and names gh, so it is denied; run it as shorter commands"
-ACCEPTED_CREATE_FORM="render the title and body with pull-request render --fields <file> --body-out <body file>, then run gh pr create --title '<printed title>' --body-file <body file> --base <base> --head <branch> as its own Bash command; the pull-request plugin's hook checks the title and body"
+ACCEPTED_CREATE_FORM="run gh pr create --title '<title>' --body-file <body file> --base <base> --head <branch> as its own Bash command"
 REFUSED_ANYWHERE="which this gate refuses anywhere in the command, a quoted title included"
 
 verdict=""
@@ -155,7 +155,7 @@ classify_segment() {
 
   if has "${ghtok}pr[[:space:]]+(create|new)([[:space:]]|$)"; then
     is_plain_create && return 0
-    set_deny "this pull-request command is refused because ${create_cause}. Opening a pull request takes one form: ${ACCEPTED_CREATE_FORM}. Title grammar and body fields: the pull-request:open skill."
+    set_deny "this pull-request command is refused because ${create_cause}. Opening a pull request takes one form: ${ACCEPTED_CREATE_FORM}."
     return 0
   fi
 

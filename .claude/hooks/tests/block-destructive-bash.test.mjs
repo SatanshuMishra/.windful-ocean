@@ -48,10 +48,10 @@ const MERGE_DENY_REASON =
   'merging a PR is human-gated: gh pr merge and the gh api pulls/*/merge REST endpoint are both blocked; a human merges via the PR after review';
 
 const ACCEPTED_CREATE_FORM =
-  "render the title and body with pull-request render --fields <file> --body-out <body file>, then run gh pr create --title '<printed title>' --body-file <body file> --base <base> --head <branch> as its own Bash command; the pull-request plugin's hook checks the title and body";
+  "run gh pr create --title '<title>' --body-file <body file> --base <base> --head <branch> as its own Bash command";
 
 const CREATION_FORM_SENTENCES =
-  `Opening a pull request takes one form: ${ACCEPTED_CREATE_FORM}. Title grammar and body fields: the pull-request:open skill.`;
+  `Opening a pull request takes one form: ${ACCEPTED_CREATE_FORM}.`;
 
 const REFUSED_ANYWHERE = 'which this gate refuses anywhere in the command, a quoted title included';
 const NOT_THE_WHOLE_COMMAND = 'the whole command is not gh pr create followed by its flags';
@@ -235,7 +235,7 @@ const plainCreateAllowCommands = [
 ];
 
 for (const command of plainCreateAllowCommands) {
-  test(`${goalsFor('plainCreateAllowCommands')}: leaves the one plain gh pr create form to the pull-request plugin's hook: ${command}`, () => {
+  test(`${goalsFor('plainCreateAllowCommands')}: abstains on the one plain gh pr create form: ${command}`, () => {
     assertAbstains(runHook(command), command);
   });
 }
@@ -411,15 +411,15 @@ test('a long chain that names no gh is judged inside the timeout with no opinion
   assert.equal(decisionOf(r), null);
 });
 
-test('the creation deny reason names what it refused, the one accepted gh pr create form and how to render its title and body', () => {
+test('the creation deny reason names what it refused and the one accepted gh pr create form', () => {
   const r = runHook('gh pr create --fill');
   assert.equal(decisionOf(r), 'deny');
   const reason = reasonOf(r);
   assert.equal(reason, creationDenyReason(holdsTheWord('--fill')));
-  assert.match(reason, /pull-request render --fields <file> --body-out <body file>/);
-  assert.ok(reason.includes("gh pr create --title '<printed title>' --body-file <body file> --base <base> --head <branch>"));
+  assert.ok(reason.includes("gh pr create --title '<title>' --body-file <body file> --base <base> --head <branch>"));
   assert.match(reason, /as its own Bash command/);
-  assert.match(reason, /pull-request:open/);
+  assert.doesNotMatch(reason, /pull-request render/);
+  assert.doesNotMatch(reason, /pull-request:open/);
   assert.doesNotMatch(reason, /pr\.mjs/);
   assert.doesNotMatch(reason, /pr-render/);
   assert.doesNotMatch(reason, /pr-create/);

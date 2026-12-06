@@ -38,7 +38,7 @@ wearing a census costume. The listing is the census.
 | a gate, census, lint or check | `common/testing.md` | a pinned count or a sampled allowlist where a closed census is required |
 | commits on the branch | `common/git/commits.md` | a refactor mixed with a behavior change in one commit; a message outside Conventional Commits |
 | the branch itself | `common/git/branching.md` | a commit made directly on the default branch |
-| a pull request | the pull-request plugin: `pull-request render`, then `create_pull_request` | a PR opened by any path other than the GitHub MCP create tool with pull-request render's title and body; a title outside the grammar; a Verified line for a check that was not run |
+| a pull request | `.claude/CLAUDE.md` | a PR opened by any path other than one plain `gh pr create --title <title> --body-file <file>` command or the GitHub MCP `create_pull_request` tool; a merge issued by an agent |
 | credentials, auth, input handling, external calls | `common/security.md` | a hardcoded secret, token or key; an error message leaking sensitive data |
 | SQL, migrations, cloud or database config | `common/database-access.md` | any command or code path that reads a live database outside the reader service or changes one without approval |
 | a subagent dispatch, or an agent definition | `common/delegation-discipline.md` | the main thread re-running a subagent's checks; a new narrow agent that fails the anti-sprawl test |

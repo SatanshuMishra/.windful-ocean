@@ -61,9 +61,10 @@ test('the skill calls exactly the skills it depends on', () => {
   assert.deepEqual(called, ['graphify', 'visual-explainer:visual-explainer']);
 });
 
-test('the hand-off passes settled decisions to interphase without a second interview', () => {
+test('the hand-off passes settled decisions on without a second interview', () => {
   const handOff = read('SKILL.md').split('## 6. Hand off')[1] ?? '';
-  assert.match(handOff, /`interphase:feature`/);
-  assert.match(handOff, /`Work autonomously\.`/);
+  assert.match(handOff, /settled decisions/);
+  assert.match(handOff, /without asking them again/);
   assert.match(handOff, /changes no code/);
+  assert.doesNotMatch(read('SKILL.md'), /interphase|pipeline/);
 });
