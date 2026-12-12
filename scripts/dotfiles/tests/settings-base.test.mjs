@@ -60,6 +60,17 @@ test('the tracked settings base holds only repository keys and registers the dot
     'PreToolUse Edit|Write must register config-write-guard.mjs',
   );
 
+  const scanner = {
+    type: 'command',
+    command: 'python3 "$HOME/.claude/hooks/secret-scanner.sh"',
+  };
+  assert.ok(
+    hookCommands(settings.hooks.PreToolUse, 'Edit|Write').some(
+      (hook) => hook.type === scanner.type && hook.command === scanner.command,
+    ),
+    'PreToolUse Edit|Write must run secret-scanner.sh through python3; Claude Code on Windows runs a command whose first word ends in .sh through bash',
+  );
+
   const check = {
     type: 'command',
     command: 'node "$HOME/.claude/hooks/dotfiles-check.mjs"',
