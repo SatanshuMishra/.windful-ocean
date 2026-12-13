@@ -200,7 +200,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/secret-scanner.sh",
+            "command": "python3 \"$HOME/.claude/hooks/secret-scanner.sh\"",
             "timeout": 5
           }
         ]
