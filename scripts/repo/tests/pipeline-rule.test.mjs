@@ -96,7 +96,9 @@ test('the full lane interviews up front and every later gap is guessed from the 
   assertNames(sectionOf(rule, '## After the interview'), 'After the interview', [
     'the reading the recorded intent best supports',
     'an assumption naming the intent line it relied on',
-    'is dropped whether the validator confirms or rejects it',
+    'blocks only when something that was run',
+    'is dropped and appears in no comment or report',
+    'A fix is checked by running it and the cases around it',
     'reviewed once and disposable after merge',
     'The glossary and decision records interphase writes ship with the first pull request.',
     NEVER_MERGE,

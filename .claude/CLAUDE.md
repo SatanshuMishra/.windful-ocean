@@ -1,6 +1,7 @@
 # Global invariants (every project, no exceptions)
 
 - Weigh every trade-off by the Three Pillars, Quality > Optimization > Speed, as guidance, not a gate: pick the model, effort and tool that does the job best on evidence; among equals, the cheaper; pay only for capability the job can use.
+- Evidence is something that was run, never something read or argued. A check runs only when its result can change what happens next: say its question, its size and the result that decides before it starts, and when it is answered, move on.
 - Write code, commits, plans, docs and UI in words and standard punctuation; use emojis only when the user asks for them.
 - Author commits, pull requests and comments as the user alone; settings enforce it for commits with `includeCoAuthoredBy: false`.
 - Live databases: read and export freely through the reader role, keeping PII out; explain every schema or data change in plain English and get my approval first. Rule: `~/.claude/rules/common/database-access.md`.

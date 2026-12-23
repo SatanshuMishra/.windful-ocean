@@ -20,7 +20,8 @@ When interphase writes a full spec for a request sent down the standard lane, be
 ## After the interview
 
 - A gap any stage finds later is filled with the reading the recorded intent best supports, and the pull request shows it as an assumption naming the intent line it relied on.
-- An advisory finding is dropped whether the validator confirms or rejects it, and appears in no comment or report: only a blocker is fixed, since nothing would review an advisory's fix.
+- A finding blocks only when something that was run, a test or a driven path, shows the built product wrong. An advisory finding, and a failing check that shows no product fault (the test machine, a flaky test, a failure the base also has, a commit the harness made), is dropped and appears in no comment or report: only a blocker is fixed, since nothing would review an advisory's fix.
+- A fix is checked by running it and the cases around it, never by a new review of the whole change. A defect that returns after two fixes gets a new approach, not a third patch.
 - The spec is slim, reviewed once and disposable after merge. The glossary and decision records interphase writes ship with the first pull request.
 - Never merge a pull request.
 
